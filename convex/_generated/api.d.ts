@@ -9,14 +9,19 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as bills from "../bills.js";
 import type * as lib_accounts from "../lib/accounts.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_constants from "../lib/constants.js";
+import type * as lib_counters from "../lib/counters.js";
 import type * as lib_dates from "../lib/dates.js";
+import type * as lib_money from "../lib/money.js";
 import type * as lib_sequences from "../lib/sequences.js";
+import type * as packages from "../packages.js";
 import type * as patients from "../patients.js";
 import type * as seed from "../seed.js";
+import type * as services from "../services.js";
 import type * as users from "../users.js";
 
 import type {
@@ -27,14 +32,19 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  bills: typeof bills;
   "lib/accounts": typeof lib_accounts;
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;
   "lib/constants": typeof lib_constants;
+  "lib/counters": typeof lib_counters;
   "lib/dates": typeof lib_dates;
+  "lib/money": typeof lib_money;
   "lib/sequences": typeof lib_sequences;
+  packages: typeof packages;
   patients: typeof patients;
   seed: typeof seed;
+  services: typeof services;
   users: typeof users;
 }>;
 

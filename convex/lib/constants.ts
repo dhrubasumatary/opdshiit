@@ -7,6 +7,38 @@ export type AppRole = (typeof ROLES)[number];
 export const PATIENT_GENDERS = ["male", "female", "other"] as const;
 export type PatientGenderValue = (typeof PATIENT_GENDERS)[number];
 
+export const SERVICE_DEPARTMENTS = [
+  "opd",
+  "hematology",
+  "biochemistry",
+  "microbiology",
+  "histopathology",
+  "radiology",
+  "procedure",
+] as const;
+export type ServiceDepartmentValue = (typeof SERVICE_DEPARTMENTS)[number];
+
+export const DEPARTMENT_LABELS: Record<ServiceDepartmentValue, string> = {
+  opd: "OPD",
+  hematology: "Hematology",
+  biochemistry: "Biochemistry",
+  microbiology: "Microbiology",
+  histopathology: "Histopathology",
+  radiology: "Radiology",
+  procedure: "Procedure",
+};
+
+export const PAYMENT_MODES = ["cash", "upi", "card", "bank", "split"] as const;
+export type PaymentModeValue = (typeof PAYMENT_MODES)[number];
+
+export const PAYMENT_MODE_LABELS: Record<PaymentModeValue, string> = {
+  cash: "Cash",
+  upi: "UPI",
+  card: "Card",
+  bank: "Bank",
+  split: "Split",
+};
+
 export const SCREEN_ACCESS = {
   frontDesk: ["reception", "admin"],
   worklist: ["lab", "doctor", "admin"],
@@ -134,4 +166,31 @@ export function normalizeIndianMobile(raw: string): string {
     return digits.slice(1);
   }
   return digits;
+}
+
+/**
+ * Parses a decimal rupee string (e.g. "350", "350.5", "350.50") strictly into
+ * integer paise without floating-point rounding drift. Returns null if invalid.
+ */
+export function rupeesInputToPaise(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return 0;
+  }
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+  const rupees = Number(match[1]);
+  const paisePart = (match[2] ?? "").padEnd(2, "0");
+  const paise = Number(paisePart);
+  const total = rupees * 100 + paise;
+  return Number.isSafeInteger(total) ? total : null;
+}
+
+export function paiseToRupeesInput(paise: number): string {
+  if (paise % 100 === 0) {
+    return String(paise / 100);
+  }
+  return (paise / 100).toFixed(2);
 }

@@ -11,6 +11,7 @@ import {
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { useIsOffline } from "../components/OfflineBanner";
+import { AdminServicesTab } from "./AdminServicesTab";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
@@ -62,7 +63,7 @@ export function AdminPage() {
   const me = useQuery(api.users.me);
   const isOffline = useIsOffline();
 
-  const [activeTab, setActiveTab] = useState<"staff" | "audit">("staff");
+  const [activeTab, setActiveTab] = useState<"staff" | "services" | "audit">("staff");
   const [roleFilter, setRoleFilter] = useState<"all" | AppRole>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [notice, setNotice] = useState<{
@@ -149,6 +150,20 @@ export function AdminPage() {
               )}
             >
               Staff
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "services"}
+              onClick={() => setActiveTab("services")}
+              className={cn(
+                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium transition-colors duration-[120ms] cursor-pointer",
+                activeTab === "services"
+                  ? "border-[#0B5D6B] text-[#111C21]"
+                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
+              )}
+            >
+              Services
             </button>
             <button
               type="button"
@@ -335,6 +350,8 @@ export function AdminPage() {
             )}
           </section>
         </div>
+      ) : activeTab === "services" ? (
+        <AdminServicesTab isOffline={isOffline} onNotice={showNotice} />
       ) : (
         <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
           <Table>

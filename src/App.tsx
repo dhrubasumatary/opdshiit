@@ -108,8 +108,20 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
         return "User account was not found.";
       case "PATIENT_NOT_FOUND":
         return "Patient record was not found.";
+      case "SERVICE_NOT_FOUND":
+        return "One of the selected services is unavailable.";
+      case "PACKAGE_NOT_FOUND":
+        return "One of the selected packages is unavailable.";
+      case "SERVICE_CODE_TAKEN":
+        return "A service with that code already exists.";
+      case "PACKAGE_CODE_TAKEN":
+        return "A package with that code already exists.";
+      case "BILL_NOT_FOUND":
+        return "Bill record was not found.";
+      case "BILL_ALREADY_CANCELLED":
+        return "This bill has already been cancelled.";
       case "VERSION_CONFLICT":
-        return "This patient was updated by someone else. Reload and try again.";
+        return "This record was updated by someone else. Reload and try again.";
       default:
         return data;
     }

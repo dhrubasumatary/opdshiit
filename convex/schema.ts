@@ -18,6 +18,35 @@ export const patientGenderValidator = v.union(
 
 export type PatientGender = "male" | "female" | "other";
 
+export const paymentModeValidator = v.union(
+  v.literal("cash"),
+  v.literal("upi"),
+  v.literal("card"),
+  v.literal("bank"),
+  v.literal("split")
+);
+
+export type PaymentMode = "cash" | "upi" | "card" | "bank" | "split";
+
+export const serviceDepartmentValidator = v.union(
+  v.literal("opd"),
+  v.literal("hematology"),
+  v.literal("biochemistry"),
+  v.literal("microbiology"),
+  v.literal("histopathology"),
+  v.literal("radiology"),
+  v.literal("procedure")
+);
+
+export type ServiceDepartment =
+  | "opd"
+  | "hematology"
+  | "biochemistry"
+  | "microbiology"
+  | "histopathology"
+  | "radiology"
+  | "procedure";
+
 export default defineSchema({
   // ---- Step 1: Staff & Audit ----
   users: defineTable({
@@ -48,6 +77,10 @@ export default defineSchema({
         isActive: v.optional(v.boolean()),
         via: v.optional(v.string()),
         uhid: v.optional(v.string()),
+        billNo: v.optional(v.string()),
+        serviceCode: v.optional(v.string()),
+        amountPaise: v.optional(v.number()),
+        reason: v.optional(v.string()),
       })
     ),
     createdAt: v.number(),
@@ -55,9 +88,9 @@ export default defineSchema({
     .index("by_createdAt", ["createdAt"])
     .index("by_target", ["targetTable", "targetId", "createdAt"]),
 
-  // ---- Step 2: Atomic Sequences (UHID now; bill/lab in Step 3+) ----
+  // ---- Atomic Sequences (UHID, BILL, LAB) ----
   sequences: defineTable({
-    scopeKey: v.string(), // e.g. "UHID:2026"
+    scopeKey: v.string(), // e.g. "UHID:2026", "BILL:20261224", "LAB:20261224"
     value: v.number(),
     updatedAt: v.number(),
   }).index("by_scopeKey", ["scopeKey"]),
@@ -83,7 +116,7 @@ export default defineSchema({
     pinCode: v.optional(v.string()),
     nextOfKin: v.optional(v.string()),
     relation: v.optional(v.string()),
-    duesPaise: v.number(), // Integer paise >= 0 (updated in Step 3 billing)
+    duesPaise: v.number(), // Integer paise >= 0
     searchText: v.string(), // Normalized `${uhid} ${fullName} ${mobile}`
     isActive: v.boolean(),
     registeredDate: v.string(), // IST YYYY-MM-DD
@@ -101,4 +134,122 @@ export default defineSchema({
       searchField: "searchText",
       filterFields: ["isActive"],
     }),
+
+  // ---- Step 3: Services, Packages, Bills & Daily Counters ----
+  services: defineTable({
+    code: v.string(),
+    alias: v.optional(v.string()),
+    name: v.string(),
+    department: serviceDepartmentValidator,
+    pricePaise: v.number(), // Integer paise >= 0
+    sampleType: v.optional(v.string()),
+    requiresReport: v.boolean(),
+    isActive: v.boolean(),
+    sortOrder: v.number(),
+    version: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_active_sort", ["isActive", "sortOrder"])
+    .index("by_active_dept", ["isActive", "department", "sortOrder"]),
+
+  packages: defineTable({
+    code: v.string(),
+    alias: v.optional(v.string()),
+    name: v.string(),
+    serviceIds: v.array(v.id("services")),
+    pricePaise: v.number(), // Integer paise >= 0
+    isActive: v.boolean(),
+    version: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_active", ["isActive", "name"]),
+
+  bills: defineTable({
+    billNo: v.string(), // BILL-YYYYMMDD-NNNN
+    labNo: v.optional(v.string()), // LAB-YYYYMMDD-NNN if >= 1 reportable item
+    patientId: v.id("patients"),
+    patientSnapshot: v.object({
+      uhid: v.string(),
+      fullName: v.string(),
+      mobile: v.string(),
+      ageLabel: v.string(),
+      gender: patientGenderValidator,
+    }),
+    businessDate: v.string(), // IST YYYY-MM-DD
+    items: v.array(
+      v.object({
+        kind: v.union(v.literal("service"), v.literal("package")),
+        refId: v.string(),
+        code: v.string(),
+        name: v.string(),
+        department: v.string(),
+        quantity: v.number(),
+        unitPricePaise: v.number(),
+        lineGrossPaise: v.number(),
+        lineDiscountPaise: v.number(),
+        lineNetPaise: v.number(),
+        requiresReport: v.boolean(),
+        includedServices: v.optional(
+          v.array(
+            v.object({
+              code: v.string(),
+              name: v.string(),
+            })
+          )
+        ),
+      })
+    ),
+    grossPaise: v.number(),
+    discountPaise: v.number(),
+    discountCategory: v.optional(v.string()),
+    discountApprover: v.optional(v.string()),
+    homeCollector: v.optional(v.string()),
+    remarks: v.optional(v.string()),
+    netPaise: v.number(),
+    receivedPaise: v.number(),
+    duePaise: v.number(),
+    paymentMode: paymentModeValidator,
+    paymentRef: v.optional(v.string()),
+    hideDiscountOnPrint: v.boolean(),
+    packagePrintMode: v.union(v.literal("summary"), v.literal("itemized")),
+    status: v.union(
+      v.literal("paid"),
+      v.literal("partial"),
+      v.literal("cancelled")
+    ),
+    cancelReason: v.optional(v.string()),
+    cancelledBy: v.optional(v.id("users")),
+    cancelledAt: v.optional(v.number()),
+    version: v.number(),
+    idempotencyKey: v.string(),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_billNo", ["billNo"])
+    .index("by_patient_createdAt", ["patientId", "createdAt"])
+    .index("by_businessDate_status", ["businessDate", "status", "createdAt"])
+    .index("by_idempotencyKey", ["idempotencyKey"]),
+
+  dailyCounters: defineTable({
+    businessDate: v.string(), // IST YYYY-MM-DD
+    billCount: v.number(),
+    cancelledCount: v.number(),
+    grossPaise: v.number(),
+    discountPaise: v.number(),
+    netPaise: v.number(),
+    collectedPaise: v.number(),
+    duePaise: v.number(),
+    cancelledPaise: v.number(),
+    byPaymentMode: v.object({
+      cash: v.number(),
+      upi: v.number(),
+      card: v.number(),
+      bank: v.number(),
+      split: v.number(),
+    }),
+    updatedAt: v.number(),
+  }).index("by_businessDate", ["businessDate"]),
 });

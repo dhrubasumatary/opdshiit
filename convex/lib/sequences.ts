@@ -37,3 +37,11 @@ export async function nextSequence(
 export function formatUhid(year: number, seq: number): string {
   return `OPD-${year}-${String(seq).padStart(5, "0")}`;
 }
+
+export function formatBillNo(yyyymmdd: string, seq: number): string {
+  return `BILL-${yyyymmdd}-${String(seq).padStart(4, "0")}`;
+}
+
+export function formatLabNo(yyyymmdd: string, seq: number): string {
+  return `LAB-${yyyymmdd}-${String(seq).padStart(3, "0")}`;
+}

@@ -17,6 +17,10 @@ export async function recordAuditLog(
       isActive?: boolean;
       via?: string;
       uhid?: string;
+      billNo?: string;
+      serviceCode?: string;
+      amountPaise?: number;
+      reason?: string;
     };
   }
 ): Promise<void> {
