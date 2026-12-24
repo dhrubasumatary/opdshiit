@@ -62,6 +62,85 @@ export function SimpleRichEditor({
     emitChange();
   }
 
+  function selectContents(node: HTMLElement) {
+    const selection = window.getSelection();
+    if (!selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  function findEnclosingCell(): HTMLTableCellElement | null {
+    const el = editorRef.current;
+    const selection = window.getSelection();
+    if (!el || !selection || !selection.anchorNode) return null;
+    const anchor =
+      selection.anchorNode.nodeType === Node.ELEMENT_NODE
+        ? (selection.anchorNode as HTMLElement)
+        : selection.anchorNode.parentElement;
+    if (!anchor || !el.contains(anchor)) return null;
+    const cell = anchor.closest("td, th") as HTMLTableCellElement | null;
+    return cell && el.contains(cell) ? cell : null;
+  }
+
+  function handlePaste(event: React.ClipboardEvent<HTMLDivElement>) {
+    if (readOnly) return;
+    event.preventDefault();
+    const plain = event.clipboardData.getData("text/plain");
+    if (plain) {
+      document.execCommand("insertText", false, plain);
+      emitChange();
+    }
+  }
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (readOnly) return;
+    const cell = findEnclosingCell();
+    if (!cell) return;
+
+    // Keep Ctrl+A / Cmd+A scoped to the active table cell instead of wiping the whole report.
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      selectContents(cell);
+      return;
+    }
+
+    if (event.key === "Tab") {
+      const table = cell.closest("table");
+      if (!table) return;
+      event.preventDefault();
+      const cells = Array.from(table.querySelectorAll<HTMLTableCellElement>("td, th"));
+      const idx = cells.indexOf(cell);
+      if (idx === -1) return;
+
+      if (event.shiftKey) {
+        if (idx > 0) {
+          selectContents(cells[idx - 1]);
+        }
+        return;
+      }
+
+      if (idx + 1 < cells.length) {
+        selectContents(cells[idx + 1]);
+        return;
+      }
+
+      // Tabbing past the final cell appends a new row and focuses its first cell.
+      const tbody = table.querySelector("tbody") ?? table;
+      const lastRow = tbody.querySelector("tr:last-child");
+      const colCount = lastRow ? lastRow.children.length : 4;
+      const tr = document.createElement("tr");
+      for (let i = 0; i < colCount; i++) {
+        tr.appendChild(document.createElement("td"));
+      }
+      tbody.appendChild(tr);
+      emitChange();
+      const firstNewCell = tr.querySelector("td");
+      if (firstNewCell) selectContents(firstNewCell);
+    }
+  }
+
   function emitChange() {
     const el = editorRef.current;
     if (!el) return;
@@ -113,6 +192,8 @@ export function SimpleRichEditor({
         role="textbox"
         aria-multiline="true"
         onInput={emitChange}
+        onPaste={handlePaste}
+        onKeyDown={handleKeyDown}
         className={cn(
           "opd-report-body p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B5D6B]",
           minHeightClass,

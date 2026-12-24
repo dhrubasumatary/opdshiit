@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -20,10 +20,12 @@ import {
   formatPaise,
   getIstBusinessDate,
 } from "../lib/format";
+import { useIstToday } from "../lib/useIstToday";
 import { cn } from "../lib/utils";
 
-function getYesterdayIst(): string {
-  return getIstBusinessDate(Date.now() - 24 * 60 * 60 * 1000);
+function getYesterdayIst(todayIst: string): string {
+  const base = Date.parse(`${todayIst}T00:00:00+05:30`);
+  return getIstBusinessDate(base - 24 * 60 * 60 * 1000);
 }
 
 function csvCell(value: string | number): string {
@@ -40,8 +42,8 @@ export function AdminDailyCollectionTab({
   isOffline: boolean;
   onNotice: (kind: "success" | "error", text: string) => void;
 }) {
-  const todayIst = useMemo(() => getIstBusinessDate(), []);
-  const yesterdayIst = useMemo(() => getYesterdayIst(), []);
+  const todayIst = useIstToday();
+  const yesterdayIst = getYesterdayIst(todayIst);
 
   const [businessDate, setBusinessDate] = useState(todayIst);
   const [ledgerTab, setLedgerTab] = useState<
@@ -195,7 +197,7 @@ export function AdminDailyCollectionTab({
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 divide-y divide-[#DCE2E6] sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
+          <div className="grid grid-cols-2 divide-y divide-[#DCE2E6] sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
             <SummaryCell
               label="Gross billed"
               value={formatPaise(summary.grossPaise)}
@@ -212,7 +214,16 @@ export function AdminDailyCollectionTab({
             <SummaryCell
               label="Collected today"
               value={formatPaise(summary.totalCollectedPaise)}
-              sub={`${formatPaise(summary.collectedPaise)} + ${formatPaise(summary.oldDuesCollectedPaise)} old`}
+              sub={
+                <span className="flex flex-col leading-4">
+                  <span className="whitespace-nowrap">
+                    {formatPaise(summary.collectedPaise)} new
+                  </span>
+                  <span className="whitespace-nowrap">
+                    + {formatPaise(summary.oldDuesCollectedPaise)} old
+                  </span>
+                </span>
+              }
             />
             <SummaryCell
               label="Due created"
@@ -412,7 +423,7 @@ function SummaryCell({
 }: {
   label: string;
   value: string;
-  sub?: string;
+  sub?: React.ReactNode;
   tone?: "normal" | "amber" | "red";
 }) {
   return (
@@ -454,7 +465,7 @@ function BillsLedgerTable({
   isOffline: boolean;
   onCollectDue: (bill: Doc<"bills">) => void;
 }) {
-  const colSpan = showDiscountColumns ? 7 : 8;
+  const colSpan = 7;
   return (
     <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
       <Table>
@@ -472,8 +483,7 @@ function BillsLedgerTable({
               </>
             ) : (
               <>
-                <TableHead>Time (IST)</TableHead>
-                <TableHead>Mode</TableHead>
+                <TableHead>Time / Mode</TableHead>
                 <TableHead className="text-right">Net</TableHead>
                 <TableHead className="text-right">Paid</TableHead>
                 <TableHead className="text-right">Due</TableHead>
@@ -505,9 +515,9 @@ function BillsLedgerTable({
               <TableCell className="tabular-nums font-medium text-[#111C21] whitespace-nowrap">
                 {bill.billNo}
               </TableCell>
-              <TableCell>
+              <TableCell className="whitespace-nowrap">
                 <div className="text-[#111C21]">{bill.patientSnapshot.fullName}</div>
-                <div className="tabular-nums text-[12px] text-[#64747C]">
+                <div className="tabular-nums text-[12px] text-[#64747C] whitespace-nowrap">
                   {bill.patientSnapshot.uhid}
                 </div>
               </TableCell>
@@ -538,11 +548,13 @@ function BillsLedgerTable({
                 </>
               ) : (
                 <>
-                  <TableCell className="tabular-nums text-[#64747C] whitespace-nowrap">
-                    {formatIstDateTime(bill.createdAt)}
-                  </TableCell>
-                  <TableCell className="text-[#43535B]">
-                    {PAYMENT_MODE_LABELS[bill.paymentMode]}
+                  <TableCell className="whitespace-nowrap">
+                    <div className="tabular-nums text-[13px] text-[#43535B]">
+                      {formatIstDateTime(bill.createdAt)}
+                    </div>
+                    <div className="text-[12px] text-[#64747C]">
+                      {PAYMENT_MODE_LABELS[bill.paymentMode]}
+                    </div>
                   </TableCell>
                   <TableCell className="text-right tabular-nums text-[#111C21] whitespace-nowrap">
                     {formatPaise(bill.netPaise)}

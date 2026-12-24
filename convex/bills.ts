@@ -159,13 +159,15 @@ export const create = mutation({
         grossPaise += amounts.lineGrossPaise;
         totalLineDiscountPaise += amounts.lineDiscountPaise;
         if (service.requiresReport) {
-          orderSpecs.push({
-            serviceId: service._id,
-            serviceCode: service.code,
-            serviceName: service.name,
-            department: service.department,
-            sampleType: service.sampleType,
-          });
+          for (let q = 0; q < item.quantity; q++) {
+            orderSpecs.push({
+              serviceId: service._id,
+              serviceCode: service.code,
+              serviceName: service.name,
+              department: service.department,
+              sampleType: service.sampleType,
+            });
+          }
         }
         resolvedItems.push({
           kind: "service",
@@ -199,13 +201,15 @@ export const create = mutation({
         const pkgRequiresReport = presentDocs.some((doc) => doc.requiresReport);
         for (const doc of presentDocs) {
           if (doc.requiresReport) {
-            orderSpecs.push({
-              serviceId: doc._id,
-              serviceCode: doc.code,
-              serviceName: doc.name,
-              department: doc.department,
-              sampleType: doc.sampleType,
-            });
+            for (let q = 0; q < item.quantity; q++) {
+              orderSpecs.push({
+                serviceId: doc._id,
+                serviceCode: doc.code,
+                serviceName: doc.name,
+                department: doc.department,
+                sampleType: doc.sampleType,
+              });
+            }
           }
         }
         const amounts = computeLineAmounts(
@@ -303,9 +307,12 @@ export const create = mutation({
       updatedAt: now,
     });
 
-    // 2. Spawn 1 pending_sample order per reportable service (sharing labNo).
+    // 2. Spawn 1 order per reportable service (sharing labNo).
+    // Radiology and procedure orders require no phlebotomy/specimen collection, so start them ready for reporting.
     if (labNo !== undefined) {
       for (const spec of orderSpecs) {
+        const skipsSampleCollection =
+          spec.department === "radiology" || spec.department === "procedure";
         await ctx.db.insert("orders", {
           billId,
           billNo,
@@ -325,7 +332,7 @@ export const create = mutation({
           department: spec.department,
           sampleType: spec.sampleType,
           businessDate,
-          status: "pending_sample",
+          status: skipsSampleCollection ? "sample_collected" : "pending_sample",
           version: 1,
           createdAt: now,
           updatedAt: now,

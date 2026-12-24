@@ -217,6 +217,15 @@ describe("Step 6 daily collection, dues ledger, and reconciliation", () => {
     });
     expect(payments.page).toHaveLength(2);
 
+    const byBill = await reception.query(api.collection.listDuePaymentsByBill, {
+      billId: bill.billId,
+    });
+    expect(byBill).toHaveLength(2);
+    expect(byBill.map((p) => p.paymentMode)).toEqual(["upi", "card"]);
+    await expect(
+      lab.query(api.collection.listDuePaymentsByBill, { billId: bill.billId })
+    ).rejects.toThrow(/FORBIDDEN/);
+
     const logs = await admin.query(api.users.listAccountAuditLogs, {
       paginationOpts: { numItems: 20, cursor: null },
     });

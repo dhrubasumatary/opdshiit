@@ -10,10 +10,10 @@ const INITIAL_USERS: ReadonlyArray<{
   username: string;
   role: AppRole;
 }> = [
-  { name: "Ananya Das (Admin)", username: "admin", role: "admin" },
-  { name: "Rahul Bora (Reception)", username: "reception", role: "reception" },
-  { name: "Priya Kalita (Lab)", username: "lab", role: "lab" },
-  { name: "Dr. Vikram Sen (Doctor)", username: "doctor", role: "doctor" },
+  { name: "Ananya Das", username: "admin", role: "admin" },
+  { name: "Rahul Bora", username: "reception", role: "reception" },
+  { name: "Priya Kalita", username: "lab", role: "lab" },
+  { name: "Dr. Vikram Sen", username: "doctor", role: "doctor" },
 ];
 
 const SEED_SERVICES: ReadonlyArray<{

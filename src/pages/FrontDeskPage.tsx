@@ -264,18 +264,16 @@ export function FrontDeskPage() {
                           {formatGenderShort(patient.gender)} · {patient.mobile}
                         </span>
                       </div>
-                      <span
-                        className={cn(
-                          "shrink-0 tabular-nums text-[14px]",
-                          patient.duesPaise > 0
-                            ? "font-medium text-[#9A3D08]"
-                            : "text-[#64747C]"
+                      <div className="flex shrink-0 items-center gap-3 tabular-nums text-[14px]">
+                        <span className="text-[#64747C] whitespace-nowrap">
+                          {patient.uhid}
+                        </span>
+                        {patient.duesPaise > 0 && (
+                          <span className="font-medium text-[#9A3D08] whitespace-nowrap">
+                            Due {formatPaise(patient.duesPaise)}
+                          </span>
                         )}
-                      >
-                        {patient.duesPaise > 0
-                          ? `Due ${formatPaise(patient.duesPaise)}`
-                          : patient.uhid}
-                      </span>
+                      </div>
                     </button>
                   ))}
 
@@ -645,22 +643,37 @@ function PatientBillWorkspace({
     }
   }
 
-  // Ctrl+Enter / Cmd+Enter triggers Save and print.
+  // Ctrl+Enter / Cmd+Enter triggers Save and print without re-binding on every keystroke.
+  const shortcutStateRef = useRef({
+    handleSaveAndPrint,
+    printModalOpen,
+    cancelTarget,
+    collectDueTarget,
+  });
+  shortcutStateRef.current = {
+    handleSaveAndPrint,
+    printModalOpen,
+    cancelTarget,
+    collectDueTarget,
+  };
+
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      const state = shortcutStateRef.current;
       if (
         (event.ctrlKey || event.metaKey) &&
         event.key === "Enter" &&
-        !printModalOpen &&
-        cancelTarget === null
+        !state.printModalOpen &&
+        state.cancelTarget === null &&
+        state.collectDueTarget === null
       ) {
         event.preventDefault();
-        void handleSaveAndPrint();
+        void state.handleSaveAndPrint();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  });
+  }, []);
 
   async function handleConfirmCancel() {
     if (!cancelTarget) return;
@@ -1236,18 +1249,16 @@ function PatientBillWorkspace({
                       {formatPatientAgeLabel(member)} / {formatGenderShort(member.gender)}
                     </span>
                   </div>
-                  <span
-                    className={cn(
-                      "tabular-nums",
-                      member.duesPaise > 0
-                        ? "font-medium text-[#9A3D08]"
-                        : "text-[#64747C]"
+                  <div className="flex shrink-0 items-center gap-3 tabular-nums">
+                    <span className="text-[#64747C] whitespace-nowrap">
+                      {member.uhid}
+                    </span>
+                    {member.duesPaise > 0 && (
+                      <span className="font-medium text-[#9A3D08] whitespace-nowrap">
+                        Due {formatPaise(member.duesPaise)}
+                      </span>
                     )}
-                  >
-                    {member.duesPaise > 0
-                      ? `Due ${formatPaise(member.duesPaise)}`
-                      : member.uhid}
-                  </span>
+                  </div>
                 </button>
               ))}
             </div>

@@ -95,9 +95,8 @@ export function AdminTemplatesTab({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Code</TableHead>
-              <TableHead>Name</TableHead>
+              <TableHead>Template</TableHead>
               <TableHead>Department</TableHead>
-              <TableHead>Service</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Updated</TableHead>
               <TableHead className="text-right">Actions</TableHead>
@@ -107,7 +106,7 @@ export function AdminTemplatesTab({
             {status === "LoadingFirstPage" &&
               Array.from({ length: 4 }).map((_, idx) => (
                 <TableRow key={idx} className="hover:bg-transparent">
-                  <TableCell colSpan={7}>
+                  <TableCell colSpan={6}>
                     <div className="opd-skel h-6 w-full" />
                   </TableCell>
                 </TableRow>
@@ -115,7 +114,7 @@ export function AdminTemplatesTab({
 
             {status !== "LoadingFirstPage" && templates.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={7} className="py-8 text-center text-[#64747C]">
+                <TableCell colSpan={6} className="py-8 text-center text-[#64747C]">
                   No report templates configured yet.
                 </TableCell>
               </TableRow>
@@ -123,17 +122,21 @@ export function AdminTemplatesTab({
 
             {templates.map((tpl) => (
               <TableRow key={tpl._id}>
-                <TableCell className="tabular-nums font-medium text-[#111C21]">
+                <TableCell className="tabular-nums font-medium text-[#111C21] whitespace-nowrap">
                   {tpl.code}
                 </TableCell>
-                <TableCell className="text-[#111C21]">{tpl.name}</TableCell>
-                <TableCell className="text-[#43535B]">
+                <TableCell>
+                  <div className="text-[#111C21]">{tpl.name}</div>
+                  {tpl.serviceCode && (
+                    <div className="tabular-nums text-[12px] text-[#64747C] whitespace-nowrap">
+                      {tpl.serviceCode}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="text-[#43535B] whitespace-nowrap">
                   {DEPARTMENT_LABELS[tpl.department]}
                 </TableCell>
-                <TableCell className="tabular-nums text-[#64747C]">
-                  {tpl.serviceCode ?? "—"}
-                </TableCell>
-                <TableCell>
+                <TableCell className="whitespace-nowrap">
                   {tpl.isActive ? (
                     <span className="text-[#111C21]">Active</span>
                   ) : (

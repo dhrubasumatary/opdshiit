@@ -101,8 +101,48 @@ describe("Step 4 orders spawning, unified worklist, and sample collection", () =
       "USG-ABD",
       "WIDAL",
     ]);
-    expect(siblings.every((o) => o.status === "pending_sample")).toBe(true);
+    // Radiology orders skip phlebotomy and start as sample_collected; pathology starts pending_sample.
+    expect(siblings.find((o) => o.serviceCode === "USG-ABD")?.status).toBe(
+      "sample_collected"
+    );
+    expect(
+      siblings
+        .filter((o) => o.serviceCode !== "USG-ABD")
+        .every((o) => o.status === "pending_sample")
+    ).toBe(true);
     expect(siblings.every((o) => o.labNo === created.labNo)).toBe(true);
+
+    // Worklist search supports exact Lab No, exact UHID, and patient name/mobile.
+    const byLab = await lab.query(api.orders.searchWorklist, {
+      term: created.labNo!,
+    });
+    expect(byLab).toHaveLength(5);
+    const byName = await lab.query(api.orders.searchWorklist, { term: "Rajesh" });
+    expect(byName.some((o) => o.labNo === created.labNo)).toBe(true);
+    const byMobile = await lab.query(api.orders.searchWorklist, {
+      term: "9864021455",
+    });
+    expect(byMobile).toHaveLength(5);
+
+    const byTest = await lab.query(api.orders.searchWorklist, {
+      term: "Ultrasound",
+      businessDate: toIstBusinessDate(),
+    });
+    expect(byTest.some((o) => o.serviceCode === "USG-ABD")).toBe(true);
+
+    // quantity > 1 spawns multiple reportable orders.
+    const multiBill = await reception.mutation(api.bills.create, {
+      patientId,
+      items: [{ kind: "service", serviceId: usg._id, quantity: 2 }],
+      paymentMode: "cash",
+      receivedPaise: 240000,
+      idempotencyKey: "qty-two-orders",
+    });
+    const multiOrders = await lab.query(api.orders.listByLabNo, {
+      labNo: multiBill.labNo!,
+    });
+    expect(multiOrders).toHaveLength(2);
+    expect(multiOrders.every((o) => o.status === "sample_collected")).toBe(true);
   });
 
   test("reception is blocked from worklist queries and sample collection", async () => {
@@ -149,7 +189,8 @@ describe("Step 4 orders spawning, unified worklist, and sample collection", () =
       })
     ).rejects.toThrow(/FORBIDDEN/);
 
-    // Doctor can view worklist, cannot collect samples (spec: lab + admin only).
+    // Doctor can view worklist, cannot collect blood/pathology samples,
+    // but can start legacy pending_sample radiology/procedure orders.
     const docList = await doctor.query(api.orders.listWorklist, {
       businessDate: today,
       paginationOpts: { numItems: 20, cursor: null },
@@ -161,6 +202,32 @@ describe("Step 4 orders spawning, unified worklist, and sample collection", () =
         expectedVersion: 1,
       })
     ).rejects.toThrow(/FORBIDDEN/);
+
+    const usgService = services.find((s) => s.code === "USG-ABD")!;
+    const radBill = await reception.mutation(api.bills.create, {
+      patientId,
+      items: [{ kind: "service", serviceId: usgService._id, quantity: 1 }],
+      paymentMode: "cash",
+      receivedPaise: 120000,
+      idempotencyKey: "rad-doc-start",
+    });
+    const [radOrder] = await doctor.query(api.orders.listByLabNo, {
+      labNo: radBill.labNo!,
+    });
+    expect(radOrder.status).toBe("sample_collected");
+
+    // Simulate a legacy pending_sample radiology row and verify doctor can start it.
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", radOrder._id, {
+        status: "pending_sample",
+        version: 1,
+      });
+    });
+    const started = await doctor.mutation(api.orders.collectSample, {
+      orderId: radOrder._id,
+      expectedVersion: 1,
+    });
+    expect(started.version).toBe(2);
   });
 
   test("collectSample & collectLabSamples transition status, enforce version/state, and audit", async () => {

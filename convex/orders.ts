@@ -1,12 +1,14 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { recordAuditLog } from "./lib/audit";
 import { requireRole } from "./lib/auth";
+import { normalizeIndianMobile } from "./lib/constants";
 import { orderStatusValidator, serviceDepartmentValidator } from "./schema";
 
 const WORKLIST_READ_ROLES = ["lab", "doctor", "admin"] as const;
-const SAMPLE_COLLECT_ROLES = ["lab", "admin"] as const;
+const NON_SPECIMEN_DEPARTMENTS = new Set(["radiology", "procedure"]);
 
 /**
  * Single unified Worklist query (paginated, index-backed, no unbounded `.collect()`).
@@ -64,6 +66,104 @@ export const listWorklist = query({
 });
 
 /**
+ * Bounded cross-date search for the Worklist (Lab No exact, UHID exact,
+ * normalized 10-digit mobile, or active patient name search).
+ */
+export const searchWorklist = query({
+  args: {
+    term: v.string(),
+    businessDate: v.optional(v.string()),
+  },
+  handler: async (ctx, { term, businessDate }) => {
+    await requireRole(ctx, WORKLIST_READ_ROLES);
+    const trimmed = term.trim();
+    if (trimmed.length < 2) {
+      return [];
+    }
+
+    const upper = trimmed.toUpperCase();
+    const lower = trimmed.toLowerCase();
+
+    if (/^LAB-\d/.test(upper)) {
+      return await ctx.db
+        .query("orders")
+        .withIndex("by_labNo", (q) => q.eq("labNo", upper))
+        .take(25);
+    }
+
+    if (/^OPD-\d/.test(upper)) {
+      const patient = await ctx.db
+        .query("patients")
+        .withIndex("by_uhid", (q) => q.eq("uhid", upper))
+        .unique();
+      if (patient === null) return [];
+      return await ctx.db
+        .query("orders")
+        .withIndex("by_patient_createdAt", (q) => q.eq("patientId", patient._id))
+        .order("desc")
+        .take(25);
+    }
+
+    const mobile = normalizeIndianMobile(trimmed);
+    let matchedPatients: Doc<"patients">[] = [];
+    if (/^\d{10}$/.test(mobile)) {
+      matchedPatients = await ctx.db
+        .query("patients")
+        .withIndex("by_mobile", (q) =>
+          q.eq("mobile", mobile).eq("isActive", true)
+        )
+        .take(10);
+    } else {
+      matchedPatients = await ctx.db
+        .query("patients")
+        .withSearchIndex("search_patients", (q) =>
+          q.search("searchText", trimmed).eq("isActive", true)
+        )
+        .take(8);
+    }
+
+    const collected: Doc<"orders">[] = [];
+    const seenIds = new Set<string>();
+    for (const patient of matchedPatients) {
+      const patientOrders = await ctx.db
+        .query("orders")
+        .withIndex("by_patient_createdAt", (q) => q.eq("patientId", patient._id))
+        .order("desc")
+        .take(10);
+      for (const ord of patientOrders) {
+        if (!seenIds.has(ord._id)) {
+          seenIds.add(ord._id);
+          collected.push(ord);
+        }
+      }
+    }
+
+    // Bounded test-name/code match across the selected IST date when searching by test name (e.g., "CBC", "Ultrasound").
+    if (businessDate && collected.length < 25) {
+      const dayOrders = await ctx.db
+        .query("orders")
+        .withIndex("by_businessDate", (q) => q.eq("businessDate", businessDate))
+        .order("desc")
+        .take(100);
+      for (const ord of dayOrders) {
+        if (seenIds.has(ord._id)) continue;
+        if (
+          ord.serviceName.toLowerCase().includes(lower) ||
+          ord.serviceCode.toLowerCase().includes(lower) ||
+          (ord.sampleType?.toLowerCase().includes(lower) ?? false)
+        ) {
+          seenIds.add(ord._id);
+          collected.push(ord);
+        }
+      }
+    }
+
+    collected.sort((a, b) => b.createdAt - a.createdAt);
+    return collected.slice(0, 25);
+  },
+});
+
+/**
  * Bounded sibling-tests lookup sharing one `labNo` (used in Result Entry).
  */
 export const listByLabNo = query({
@@ -98,10 +198,14 @@ export const collectSample = mutation({
     expectedVersion: v.number(),
   },
   handler: async (ctx, { orderId, expectedVersion }) => {
-    const actor = await requireRole(ctx, SAMPLE_COLLECT_ROLES);
+    const actor = await requireRole(ctx, WORKLIST_READ_ROLES);
     const order = await ctx.db.get("orders", orderId);
     if (order === null) {
       throw new ConvexError("ORDER_NOT_FOUND");
+    }
+    const isNonSpecimen = NON_SPECIMEN_DEPARTMENTS.has(order.department);
+    if (actor.role === "doctor" && !isNonSpecimen) {
+      throw new ConvexError("FORBIDDEN");
     }
     if (order.version !== expectedVersion) {
       throw new ConvexError("VERSION_CONFLICT");
@@ -149,7 +253,7 @@ export const collectLabSamples = mutation({
     labNo: v.string(),
   },
   handler: async (ctx, { labNo }) => {
-    const actor = await requireRole(ctx, SAMPLE_COLLECT_ROLES);
+    const actor = await requireRole(ctx, ["lab", "admin"]);
     const orders = await ctx.db
       .query("orders")
       .withIndex("by_labNo", (q) => q.eq("labNo", labNo))

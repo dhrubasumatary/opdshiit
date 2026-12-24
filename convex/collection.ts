@@ -132,6 +132,24 @@ export const listDailyDuePayments = query({
 });
 
 /**
+ * Bounded lookup of due settlements for a single bill (used when reprinting receipts
+ * so mixed-mode settlements show each payment mode and amount accurately).
+ */
+export const listDuePaymentsByBill = query({
+  args: {
+    billId: v.id("bills"),
+  },
+  handler: async (ctx, { billId }) => {
+    await requireRole(ctx, FRONT_DESK_ROLES);
+    return await ctx.db
+      .query("duePayments")
+      .withIndex("by_billId", (q) => q.eq("billId", billId))
+      .order("asc")
+      .take(50);
+  },
+});
+
+/**
  * Paginated unpaid partial bills ordered oldest-first so reception/admin can settle balances.
  */
 export const listPendingDues = query({

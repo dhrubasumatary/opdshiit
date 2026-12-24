@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -26,6 +26,7 @@ import {
 } from "../components/ui/select";
 import { formatIstDateTime } from "../lib/format";
 import { sanitizeReportHtml } from "../lib/sanitizeHtml";
+import { useIstToday } from "../lib/useIstToday";
 import { cn } from "../lib/utils";
 
 export function ResultEntryPage() {
@@ -33,22 +34,75 @@ export function ResultEntryPage() {
   const orderIdParam = searchParams.get("orderId") as Id<"orders"> | null;
 
   if (!orderIdParam) {
-    return (
-      <div className="mx-auto max-w-[760px] px-5 py-8">
-        <h1 className="mb-4 text-[20px] leading-[28px] font-semibold text-[#111C21]">
-          Result entry
-        </h1>
-        <div className="rounded-[8px] border border-[#DCE2E6] bg-white px-5 py-8 text-[14px] text-[#64747C] space-y-3">
-          <p>Select an order from the Worklist to enter or review results.</p>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/worklist">Open Worklist</Link>
-          </Button>
-        </div>
-      </div>
-    );
+    return <ResultEntryQueue />;
   }
 
   return <ResultEntryWorkspace orderId={orderIdParam} />;
+}
+
+function ResultEntryQueue() {
+  const todayIst = useIstToday();
+  const { results: drafts, status: draftsStatus } = usePaginatedQuery(
+    api.orders.listWorklist,
+    { businessDate: todayIst, status: "draft_entered" },
+    { initialNumItems: 25 }
+  );
+  const { results: collected, status: collectedStatus } = usePaginatedQuery(
+    api.orders.listWorklist,
+    { businessDate: todayIst, status: "sample_collected" },
+    { initialNumItems: 25 }
+  );
+
+  const loading =
+    draftsStatus === "LoadingFirstPage" || collectedStatus === "LoadingFirstPage";
+  const queue = [...drafts, ...collected];
+
+  return (
+    <div className="mx-auto max-w-[760px] space-y-4 px-5 py-8">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-[20px] leading-[28px] font-semibold text-[#111C21]">
+          Result entry queue
+        </h1>
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/worklist">Open Worklist</Link>
+        </Button>
+      </div>
+
+      <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
+        {loading ? (
+          <div className="space-y-3 p-5" aria-busy="true">
+            <div className="opd-skel h-7 w-full" />
+            <div className="opd-skel h-7 w-full" />
+          </div>
+        ) : queue.length === 0 ? (
+          <div className="px-5 py-8 text-[14px] text-[#64747C]">
+            No collected or draft orders awaiting results for {todayIst}.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#DCE2E6]">
+            {queue.map((ord) => (
+              <Link
+                key={ord._id}
+                to={`/result-entry?orderId=${ord._id}`}
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px] transition-colors duration-[120ms] hover:bg-[#EEF2F5]"
+              >
+                <div>
+                  <div className="font-medium text-[#111C21]">
+                    {ord.serviceName}
+                  </div>
+                  <div className="tabular-nums text-[12px] text-[#64747C] whitespace-nowrap">
+                    {ord.labNo} · {ord.patientSnapshot.fullName} ·{" "}
+                    {ord.patientSnapshot.uhid}
+                  </div>
+                </div>
+                <Badge variant="secondary">{ORDER_STATUS_LABELS[ord.status]}</Badge>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
 }
 
 function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {

@@ -22,3 +22,6 @@ Thumbs.db
 *.log
 .vscode/*
 !.vscode/extensions.json
+
+# Local QA captures
+.qa-screenshots/

@@ -2,7 +2,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { NavLink, useNavigate } from "react-router";
 import type { Id } from "../../convex/_generated/dataModel";
 import { SCREEN_ACCESS, type AppRole } from "../../convex/lib/constants";
-import { getIstBusinessDate } from "../lib/format";
+import { useIstToday } from "../lib/useIstToday";
 import { cn } from "../lib/utils";
 import { OfflineBanner } from "./OfflineBanner";
 import { Button } from "./ui/button";
@@ -31,7 +31,6 @@ const NAV_ITEMS: ReadonlyArray<{
 }> = [
   { to: "/front-desk", label: "Front desk", screen: "frontDesk" },
   { to: "/worklist", label: "Worklist", screen: "worklist" },
-  { to: "/result-entry", label: "Result entry", screen: "resultEntry" },
   { to: "/admin", label: "Admin", screen: "admin" },
 ];
 
@@ -46,6 +45,12 @@ export function AppShell({
 }) {
   const { signOut } = useAuthActions();
   const navigate = useNavigate();
+  const todayIst = useIstToday();
+  const roleLabel = ROLE_LABELS[user.role];
+  const hasRoleSuffix = user.name
+    .trim()
+    .toLowerCase()
+    .endsWith(`(${roleLabel.toLowerCase()})`);
 
   const visibleNav = NAV_ITEMS.filter((item) =>
     (SCREEN_ACCESS[item.screen] as readonly AppRole[]).includes(user.role)
@@ -87,11 +92,16 @@ export function AppShell({
 
           <div className="flex items-center gap-4">
             <span className="hidden tabular-nums text-[13px] text-[#64747C] md:inline whitespace-nowrap">
-              {getIstBusinessDate()}
+              {todayIst}
             </span>
             <span className="hidden text-[14px] text-[#111C21] sm:inline whitespace-nowrap">
-              {user.name}{" "}
-              <span className="text-[#64747C]">({ROLE_LABELS[user.role]})</span>
+              {user.name}
+              {!hasRoleSuffix && (
+                <>
+                  {" "}
+                  <span className="text-[#64747C]">({roleLabel})</span>
+                </>
+              )}
             </span>
             <Button variant="ghost" size="sm" onClick={handleSignOut}>
               Sign out

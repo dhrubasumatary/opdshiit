@@ -32,6 +32,7 @@ import {
   TableRow,
 } from "../components/ui/table";
 import { getIstBusinessDate } from "../lib/format";
+import { useIstToday } from "../lib/useIstToday";
 import { cn } from "../lib/utils";
 
 type StatusFilter = "all" | Exclude<OrderStatusValue, "cancelled">;
@@ -44,15 +45,16 @@ const STATUS_TABS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "signed_off", label: "Signed" },
 ];
 
-function getYesterdayIst(): string {
-  return getIstBusinessDate(Date.now() - 24 * 60 * 60 * 1000);
+function getYesterdayIst(todayIst: string): string {
+  const base = Date.parse(`${todayIst}T00:00:00+05:30`);
+  return getIstBusinessDate(base - 24 * 60 * 60 * 1000);
 }
 
 export function WorklistPage() {
   const me = useQuery(api.users.me);
   const isOffline = useIsOffline();
-  const todayIst = useMemo(() => getIstBusinessDate(), []);
-  const yesterdayIst = useMemo(() => getYesterdayIst(), []);
+  const todayIst = useIstToday();
+  const yesterdayIst = useMemo(() => getYesterdayIst(todayIst), [todayIst]);
 
   const [businessDate, setBusinessDate] = useState(todayIst);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -60,6 +62,7 @@ export function WorklistPage() {
   const [departmentFilter, setDepartmentFilter] = useState<
     "all" | ServiceDepartmentValue
   >("all");
+  const [searchTerm, setSearchTerm] = useState("");
 
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [busyLabNo, setBusyLabNo] = useState<string | null>(null);
@@ -83,6 +86,9 @@ export function WorklistPage() {
     setStatusInitialized(true);
   }, [me, statusInitialized]);
 
+  const trimmedSearch = searchTerm.trim();
+  const isSearching = trimmedSearch.length >= 2;
+
   const queryArgs = {
     businessDate,
     status: statusFilter === "all" ? undefined : statusFilter,
@@ -90,19 +96,35 @@ export function WorklistPage() {
   };
 
   const {
-    results: orders,
+    results: pagedOrders,
     status: listStatus,
     loadMore,
   } = usePaginatedQuery(
     api.orders.listWorklist,
-    statusInitialized ? queryArgs : "skip",
+    statusInitialized && !isSearching ? queryArgs : "skip",
     { initialNumItems: 25 }
   );
+
+  const searchResults = useQuery(
+    api.orders.searchWorklist,
+    statusInitialized && isSearching ? { term: trimmedSearch, businessDate } : "skip"
+  );
+
+  const orders = isSearching ? searchResults ?? [] : pagedOrders;
 
   const collectSample = useMutation(api.orders.collectSample);
   const collectLabSamples = useMutation(api.orders.collectLabSamples);
 
-  const canCollect = me?.role === "lab" || me?.role === "admin";
+  const canCollectAll = me?.role === "lab" || me?.role === "admin";
+  const isDoctor = me?.role === "doctor";
+
+  function canStartOrder(order: Doc<"orders">): boolean {
+    if (canCollectAll) return true;
+    return (
+      isDoctor &&
+      (order.department === "radiology" || order.department === "procedure")
+    );
+  }
 
   // Count pending orders per labNo in the currently loaded page to show quick batch action.
   const pendingCountByLab = useMemo(() => {
@@ -160,9 +182,14 @@ export function WorklistPage() {
     setBusinessDate(todayIst);
     setStatusFilter("all");
     setDepartmentFilter("all");
+    setSearchTerm("");
   }
 
-  const loading = !statusInitialized || listStatus === "LoadingFirstPage";
+  const loading =
+    !statusInitialized ||
+    (isSearching
+      ? searchResults === undefined
+      : listStatus === "LoadingFirstPage");
 
   return (
     <div className="space-y-5">
@@ -198,12 +225,13 @@ export function WorklistPage() {
         </div>
       </div>
 
-      {/* Date and department filter bar */}
+      {/* Date, search, and department filter bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant={businessDate === todayIst ? "secondary" : "ghost"}
             size="sm"
+            disabled={isSearching}
             onClick={() => setBusinessDate(todayIst)}
             className={cn(businessDate === todayIst && "text-[#111C21]")}
           >
@@ -212,6 +240,7 @@ export function WorklistPage() {
           <Button
             variant={businessDate === yesterdayIst ? "secondary" : "ghost"}
             size="sm"
+            disabled={isSearching}
             onClick={() => setBusinessDate(yesterdayIst)}
             className={cn(businessDate === yesterdayIst && "text-[#111C21]")}
           >
@@ -220,32 +249,45 @@ export function WorklistPage() {
           <Input
             type="date"
             value={businessDate}
+            disabled={isSearching}
             onChange={(e) => {
               if (e.target.value) setBusinessDate(e.target.value);
             }}
             aria-label="Business date (IST)"
-            className="h-8 w-[155px] tabular-nums text-[13px]"
+            className="h-8 w-[150px] tabular-nums text-[13px]"
           />
         </div>
 
-        <Select
-          value={departmentFilter}
-          onValueChange={(value) =>
-            setDepartmentFilter(value as "all" | ServiceDepartmentValue)
-          }
-        >
-          <SelectTrigger className="h-8 w-[170px] text-[13px]" aria-label="Filter by department">
-            <SelectValue placeholder="All departments" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All departments</SelectItem>
-            {WORKLIST_DEPARTMENTS.map((dept) => (
-              <SelectItem key={dept} value={dept}>
-                {DEPARTMENT_LABELS[dept]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Lab No, UHID, name, or test"
+            aria-label="Search orders by Lab No, UHID, patient name, or test"
+            className="h-8 w-[240px] text-[13px]"
+          />
+
+          <Select
+            value={departmentFilter}
+            disabled={isSearching}
+            onValueChange={(value) =>
+              setDepartmentFilter(value as "all" | ServiceDepartmentValue)
+            }
+          >
+            <SelectTrigger className="h-8 w-[165px] text-[13px]" aria-label="Filter by department">
+              <SelectValue placeholder="All departments" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All departments</SelectItem>
+              {WORKLIST_DEPARTMENTS.map((dept) => (
+                <SelectItem key={dept} value={dept}>
+                  {DEPARTMENT_LABELS[dept]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {notice && (
@@ -312,7 +354,7 @@ export function WorklistPage() {
                     <div className="font-medium text-[#111C21]">
                       {order.patientSnapshot.fullName}
                     </div>
-                    <div className="tabular-nums text-[12px] text-[#64747C]">
+                    <div className="tabular-nums text-[12px] text-[#64747C] whitespace-nowrap">
                       {order.patientSnapshot.ageLabel} /{" "}
                       {formatGenderShort(order.patientSnapshot.gender)} ·{" "}
                       {order.patientSnapshot.uhid}
@@ -339,18 +381,22 @@ export function WorklistPage() {
                     )}
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
-                    {order.status === "pending_sample" && canCollect && (
+                    {order.status === "pending_sample" && canStartOrder(order) && (
                       <div className="flex justify-end items-center gap-3">
                         <Button
+                          variant="outline"
                           size="sm"
                           disabled={isOffline || isBusy}
                           onClick={() => void handleCollectOne(order)}
                         >
                           {busyOrderId === order._id
                             ? "Collecting..."
-                            : "Collect sample"}
+                            : order.department === "radiology" ||
+                                order.department === "procedure"
+                              ? "Start"
+                              : "Collect sample"}
                         </Button>
-                        {labPendingCount > 1 && (
+                        {canCollectAll && labPendingCount > 1 && (
                           <Button
                             variant="link"
                             size="sm"
@@ -362,7 +408,7 @@ export function WorklistPage() {
                         )}
                       </div>
                     )}
-                    {order.status === "pending_sample" && !canCollect && (
+                    {order.status === "pending_sample" && !canStartOrder(order) && (
                       <span className="text-[13px] text-[#64747C]">
                         Awaiting sample
                       </span>
@@ -392,7 +438,7 @@ export function WorklistPage() {
           </TableBody>
         </Table>
 
-        {listStatus === "CanLoadMore" && (
+        {!isSearching && listStatus === "CanLoadMore" && (
           <div className="flex justify-center border-t border-[#DCE2E6] py-3">
             <Button variant="outline" size="sm" onClick={() => loadMore(25)}>
               Load more
