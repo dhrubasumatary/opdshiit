@@ -4,25 +4,27 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[6px] text-[14px] leading-5 font-medium transition-colors duration-[130ms] ease-[cubic-bezier(0.2,0,0,1)] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 cursor-pointer",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-[#1F5C58] text-white hover:bg-[#164643]",
-        destructive: "bg-[#9E2A25] text-white hover:bg-[#8E2420]",
+        default: "bg-primary text-primary-foreground hover:bg-primary-hover",
+        destructive:
+          "bg-destructive text-destructive-foreground hover:bg-destructive-hover",
         outline:
-          "border border-[#8F8980] bg-white text-[#1C1917] hover:bg-[#F5F3EF]",
+          "border border-input bg-card text-foreground hover:bg-hover",
         secondary:
-          "border border-[#E8E5DF] bg-[#F2F0EC] text-[#57534E] hover:bg-[#EAE7E1] hover:text-[#1C1917]",
+          "border border-border bg-secondary text-secondary-foreground hover:bg-muted hover:text-foreground",
         ghost:
-          "text-[#57534E] hover:bg-[#F5F3EF] hover:text-[#1C1917]",
-        link: "text-[#1F5C58] hover:text-[#164643] hover:underline underline-offset-4 px-0 h-auto",
+          "text-secondary-foreground hover:bg-hover hover:text-foreground",
+        link: "h-auto px-0 text-primary underline-offset-4 hover:text-primary-hover hover:underline",
       },
       size: {
-        default: "h-[38px] px-4",
-        sm: "h-8 px-2.5 text-[13px]",
-        lg: "h-[42px] px-5 text-[14px]",
+        default: "h-9 px-4",
+        sm: "h-8 px-3 text-xs",
+        lg: "h-10 px-5 text-sm",
         icon: "size-9",
+        "icon-sm": "size-8",
       },
     },
     defaultVariants: {

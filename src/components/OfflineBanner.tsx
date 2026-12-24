@@ -35,11 +35,9 @@ export function OfflineBanner({ message }: { message: string }) {
   return (
     <div
       role="status"
-      className="border-b border-[#EAD6B4] bg-[#FAF3E6] text-[#7C4A03]"
+      className="shrink-0 border-b border-warning-border bg-warning-bg px-6 py-2 text-sm font-medium text-warning"
     >
-      <div className="px-6 py-2 text-[13px] leading-5 font-medium">
-        {message}
-      </div>
+      {message}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, usePaginatedQuery } from "convex/react";
+import { MoreHorizontal } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import {
@@ -9,16 +10,24 @@ import {
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { SimpleRichEditor } from "../components/SimpleRichEditor";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { StatusDot } from "../components/ui/status-dot";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import {
@@ -28,6 +37,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { Skeleton } from "../components/ui/skeleton";
+import { StatusDot } from "../components/ui/status-dot";
 import {
   Table,
   TableBody,
@@ -36,6 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from "../components/ui/table";
+import { Textarea } from "../components/ui/textarea";
 import { formatIstDateTime } from "../lib/format";
 
 export function AdminTemplatesTab({
@@ -74,12 +86,13 @@ export function AdminTemplatesTab({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] text-[#6B655E]">
-          Rich text and table templates used in Result entry (editable without code changes).
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Report templates used in Result entry for tables and narrative reports.
         </p>
         <Button
+          size="sm"
           disabled={isOffline}
           onClick={() => {
             setEditing(null);
@@ -90,7 +103,7 @@ export function AdminTemplatesTab({
         </Button>
       </div>
 
-      <section className="border-y border-[#E8E5DF] bg-white">
+      <section className="border-y border-border bg-card">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -107,14 +120,17 @@ export function AdminTemplatesTab({
               Array.from({ length: 4 }).map((_, idx) => (
                 <TableRow key={idx} className="hover:bg-transparent">
                   <TableCell colSpan={6}>
-                    <div className="opd-skel h-6 w-full" />
+                    <Skeleton className="h-6 w-full" />
                   </TableCell>
                 </TableRow>
               ))}
 
             {status !== "LoadingFirstPage" && templates.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={6} className="py-8 text-center text-[#6B655E]">
+                <TableCell
+                  colSpan={6}
+                  className="py-8 text-center text-muted-foreground"
+                >
                   No report templates configured yet.
                 </TableCell>
               </TableRow>
@@ -122,18 +138,18 @@ export function AdminTemplatesTab({
 
             {templates.map((tpl) => (
               <TableRow key={tpl._id}>
-                <TableCell className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
+                <TableCell className="opd-mono whitespace-nowrap text-xs font-medium text-foreground">
                   {tpl.code}
                 </TableCell>
                 <TableCell>
-                  <div className="text-[#1C1917]">{tpl.name}</div>
+                  <div className="text-foreground">{tpl.name}</div>
                   {tpl.serviceCode && (
-                    <div className="opd-mono text-[11px] text-[#6B655E] whitespace-nowrap">
+                    <div className="opd-mono whitespace-nowrap text-xs text-muted-foreground">
                       {tpl.serviceCode}
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="text-[#57534E] whitespace-nowrap">
+                <TableCell className="whitespace-nowrap text-secondary-foreground">
                   {DEPARTMENT_LABELS[tpl.department]}
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
@@ -143,29 +159,39 @@ export function AdminTemplatesTab({
                     <StatusDot tone="crit" label="Inactive" />
                   )}
                 </TableCell>
-                <TableCell className="tabular-nums text-[13px] text-[#6B655E] whitespace-nowrap">
+                <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                   {formatIstDateTime(tpl.updatedAt)}
                 </TableCell>
                 <TableCell className="text-right">
-                  <div className="flex justify-end gap-4">
-                    <Button
-                      variant="link"
-                      disabled={isOffline || busyId === tpl._id}
-                      onClick={() => {
-                        setEditing(tpl);
-                        setDialogOpen(true);
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      variant="link"
-                      disabled={isOffline || busyId === tpl._id}
-                      onClick={() => void handleToggle(tpl)}
-                    >
-                      {tpl.isActive ? "Deactivate" : "Activate"}
-                    </Button>
-                  </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={isOffline || busyId === tpl._id}
+                        aria-label={`Actions for ${tpl.code}`}
+                      >
+                        <MoreHorizontal className="size-4" strokeWidth={1.6} />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          setEditing(tpl);
+                          setDialogOpen(true);
+                        }}
+                      >
+                        Edit template
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant={tpl.isActive ? "destructive" : "default"}
+                        onSelect={() => void handleToggle(tpl)}
+                      >
+                        {tpl.isActive ? "Deactivate" : "Activate"}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </TableCell>
               </TableRow>
             ))}
@@ -173,7 +199,7 @@ export function AdminTemplatesTab({
         </Table>
 
         {status === "CanLoadMore" && (
-          <div className="flex justify-center border-t border-[#E8E5DF] py-3">
+          <div className="flex justify-center border-t border-border py-3">
             <Button variant="outline" size="sm" onClick={() => loadMore(25)}>
               Load more
             </Button>
@@ -260,110 +286,113 @@ function TemplateDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[760px]">
+      <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>{editing ? "Edit template" : "Add template"}</DialogTitle>
           <DialogDescription>
-            Sanitized on save. Use simple tables for blood tests and headings for narrative reports.
+            Use simple tables for blood tests and headings for narrative reports.
           </DialogDescription>
         </DialogHeader>
 
-        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={handleSubmit}
+          noValidate
+        >
+          <DialogBody className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="tpl-code">Code</Label>
+                <Input
+                  id="tpl-code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="e.g. TPL-CBC"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="tpl-dept">Department</Label>
+                <Select
+                  value={department}
+                  onValueChange={(value) =>
+                    setDepartment(value as ServiceDepartmentValue)
+                  }
+                  disabled={submitting || isOffline}
+                >
+                  <SelectTrigger id="tpl-dept">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SERVICE_DEPARTMENTS.map((dept) => (
+                      <SelectItem key={dept} value={dept}>
+                        {DEPARTMENT_LABELS[dept]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="tpl-svc">Default service code</Label>
+                <Input
+                  id="tpl-svc"
+                  value={serviceCode}
+                  onChange={(e) => setServiceCode(e.target.value)}
+                  placeholder="e.g. CBC"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
-              <Label htmlFor="tpl-code">Code</Label>
+              <Label htmlFor="tpl-name">Template name</Label>
               <Input
-                id="tpl-code"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="e.g. TPL-CBC"
+                id="tpl-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Complete Blood Count (CBC)"
                 disabled={submitting || isOffline}
               />
             </div>
+
             <div className="space-y-1.5">
-              <Label htmlFor="tpl-dept">Department</Label>
-              <Select
-                value={department}
-                onValueChange={(value) =>
-                  setDepartment(value as ServiceDepartmentValue)
-                }
-                disabled={submitting || isOffline}
-              >
-                <SelectTrigger id="tpl-dept">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SERVICE_DEPARTMENTS.map((dept) => (
-                    <SelectItem key={dept} value={dept}>
-                      {DEPARTMENT_LABELS[dept]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="tpl-svc">Default service code</Label>
-              <Input
-                id="tpl-svc"
-                value={serviceCode}
-                onChange={(e) => setServiceCode(e.target.value)}
-                placeholder="e.g. CBC"
-                disabled={submitting || isOffline}
-              />
-            </div>
-          </div>
+              <div className="flex items-center justify-between">
+                <Label>Template content</Label>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => setRawHtmlMode((mode) => !mode)}
+                >
+                  {rawHtmlMode ? "Visual editor" : "Edit HTML"}
+                </Button>
+              </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="tpl-name">Template name</Label>
-            <Input
-              id="tpl-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Complete Blood Count (CBC)"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label>Template content</Label>
-              <button
-                type="button"
-                onClick={() => setRawHtmlMode((mode) => !mode)}
-                className="text-[12px] font-medium text-[#1F5C58] hover:underline cursor-pointer"
-              >
-                {rawHtmlMode ? "Visual editor" : "Edit HTML"}
-              </button>
-            </div>
-
-            {rawHtmlMode ? (
-              <textarea
-                value={contentHtml}
-                onChange={(e) => setContentHtml(e.target.value)}
-                rows={10}
-                className="opd-mono w-full rounded-[6px] border border-[#8F8980] bg-white p-3 text-[13px] text-[#1C1917]"
-                disabled={submitting || isOffline}
-              />
-            ) : (
-              <div className="max-h-[300px] overflow-y-auto">
+              {rawHtmlMode ? (
+                <Textarea
+                  value={contentHtml}
+                  onChange={(e) => setContentHtml(e.target.value)}
+                  rows={10}
+                  className="opd-mono text-xs"
+                  disabled={submitting || isOffline}
+                />
+              ) : (
                 <SimpleRichEditor
                   value={contentHtml}
                   onChange={setContentHtml}
-                  minHeightClass="min-h-[200px]"
+                  minHeightClass="min-h-48"
+                  contentClassName="max-h-72 overflow-y-auto"
                   ariaLabel="Template editor"
                 />
-              </div>
-            )}
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {error}
+              )}
             </div>
-          )}
+
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
 
           <DialogFooter>
             <Button

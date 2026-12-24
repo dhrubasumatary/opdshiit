@@ -7,7 +7,7 @@ import { PAYMENT_MODE_LABELS, PAYMENT_MODES } from "../../convex/lib/constants";
 import { CollectDueDialog } from "../components/CollectDueDialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { SegmentedControl } from "../components/ui/segmented-control";
+import { Skeleton } from "../components/ui/skeleton";
 import { StatusDot } from "../components/ui/status-dot";
 import {
   Table,
@@ -17,6 +17,8 @@ import {
   TableHeader,
   TableRow,
 } from "../components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import {
   formatIstDateTime,
   formatPaise,
@@ -176,35 +178,35 @@ export function AdminDailyCollectionTab({
     ((ledgerTab === "all" && allBills.length > 0) ||
       (ledgerTab === "discounts" && discountedBills.length > 0));
 
+  const datePresetValue =
+    businessDate === todayIst
+      ? "today"
+      : businessDate === yesterdayIst
+        ? "yesterday"
+        : "";
+
   return (
     <div className="space-y-6">
-      {/* Date controls + CSV export */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         {ledgerTab === "pending_dues" ? (
-          <div className="text-[13px] text-[#57534E]">
+          <p className="text-sm text-secondary-foreground">
             Showing all unpaid partial bills across all dates (oldest first).
-          </div>
+          </p>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            <SegmentedControl
-              ariaLabel="Quick date"
+            <ToggleGroup
+              type="single"
               size="sm"
-              value={
-                businessDate === todayIst
-                  ? "today"
-                  : businessDate === yesterdayIst
-                    ? "yesterday"
-                    : "custom"
-              }
-              onChange={(val) => {
+              aria-label="Quick date"
+              value={datePresetValue}
+              onValueChange={(val) => {
                 if (val === "today") setBusinessDate(todayIst);
                 if (val === "yesterday") setBusinessDate(yesterdayIst);
               }}
-              options={[
-                { value: "today", label: "Today" },
-                { value: "yesterday", label: "Yesterday" },
-              ]}
-            />
+            >
+              <ToggleGroupItem value="today">Today</ToggleGroupItem>
+              <ToggleGroupItem value="yesterday">Yesterday</ToggleGroupItem>
+            </ToggleGroup>
             <Input
               type="date"
               value={businessDate}
@@ -212,7 +214,7 @@ export function AdminDailyCollectionTab({
                 if (e.target.value) setBusinessDate(e.target.value);
               }}
               aria-label="Collection date (IST)"
-              className="h-8 w-[150px] tabular-nums text-[13px]"
+              className="h-8 w-40 text-sm tabular-nums"
             />
           </div>
         )}
@@ -230,208 +232,199 @@ export function AdminDailyCollectionTab({
         )}
       </div>
 
-      {/* Flat hairline-separated KPI summary strip */}
-      <section className="border-y border-[#E8E5DF] bg-[#FCFBFA]">
+      {/* Unified KPI summary + inline mode split (no redundant 1-row table) */}
+      <section className="divide-y divide-border border-y border-border bg-ledger">
         {summary === undefined ? (
           <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-3 lg:grid-cols-6">
             {Array.from({ length: 6 }).map((_, idx) => (
-              <div key={idx} className="opd-skel h-10 w-full" />
+              <Skeleton key={idx} className="h-10 w-full" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 divide-y divide-[#E8E5DF] sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
-            <SummaryCell
-              label="Gross billed"
-              value={formatPaise(summary.grossPaise)}
-              sub={`${summary.billCount} bill${summary.billCount === 1 ? "" : "s"}`}
-            />
-            <SummaryCell
-              label="Discounts"
-              value={formatPaise(summary.discountPaise)}
-            />
-            <SummaryCell
-              label="Net billed"
-              value={formatPaise(summary.netPaise)}
-            />
-            <SummaryCell
-              label="Collected today"
-              value={formatPaise(summary.totalCollectedPaise)}
-              sub={
-                <span className="flex flex-col leading-4">
-                  <span className="whitespace-nowrap">
-                    {formatPaise(summary.collectedPaise)} new
+          <>
+            <div className="grid grid-cols-2 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
+              <SummaryCell
+                label="Gross billed"
+                value={formatPaise(summary.grossPaise)}
+                sub={`${summary.billCount} bill${summary.billCount === 1 ? "" : "s"}`}
+              />
+              <SummaryCell
+                label="Discounts"
+                value={formatPaise(summary.discountPaise)}
+              />
+              <SummaryCell
+                label="Net billed"
+                value={formatPaise(summary.netPaise)}
+              />
+              <SummaryCell
+                label="Collected today"
+                value={formatPaise(summary.totalCollectedPaise)}
+                sub={
+                  <span className="flex flex-col leading-4">
+                    <span className="whitespace-nowrap">
+                      {formatPaise(summary.collectedPaise)} new
+                    </span>
+                    <span className="whitespace-nowrap">
+                      + {formatPaise(summary.oldDuesCollectedPaise)} old
+                    </span>
                   </span>
-                  <span className="whitespace-nowrap">
-                    + {formatPaise(summary.oldDuesCollectedPaise)} old
+                }
+              />
+              <SummaryCell
+                label="Due balance"
+                value={formatPaise(summary.duePaise)}
+                tone={summary.duePaise > 0 ? "warn" : "normal"}
+              />
+              <SummaryCell
+                label="Cancelled"
+                value={formatPaise(summary.cancelledPaise)}
+                sub={`${summary.cancelledCount} bill${summary.cancelledCount === 1 ? "" : "s"}`}
+                tone={summary.cancelledCount > 0 ? "crit" : "normal"}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-card px-4 py-2.5 text-xs tabular-nums">
+              <span className="font-medium text-muted-foreground">
+                By mode
+              </span>
+              {PAYMENT_MODES.map((mode) => (
+                <span key={mode} className="inline-flex items-center gap-1.5">
+                  <span className="text-secondary-foreground">
+                    {PAYMENT_MODE_LABELS[mode]}
+                  </span>
+                  <span className="font-medium text-foreground">
+                    {formatPaise(summary.byPaymentMode[mode])}
                   </span>
                 </span>
-              }
-            />
-            <SummaryCell
-              label="Due balance"
-              value={formatPaise(summary.duePaise)}
-              tone={summary.duePaise > 0 ? "warn" : "normal"}
-            />
-            <SummaryCell
-              label="Cancelled"
-              value={formatPaise(summary.cancelledPaise)}
-              sub={`${summary.cancelledCount} bill${summary.cancelledCount === 1 ? "" : "s"}`}
-              tone={summary.cancelledCount > 0 ? "crit" : "normal"}
-            />
-          </div>
+              ))}
+            </div>
+          </>
         )}
       </section>
 
-      {/* Payment mode breakdown */}
-      {summary && (
-        <section className="border-y border-[#E8E5DF] bg-white">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                {PAYMENT_MODES.map((mode) => (
-                  <TableHead key={mode} className="text-right">
-                    {PAYMENT_MODE_LABELS[mode]}
-                  </TableHead>
-                ))}
-                <TableHead className="text-right">Total collected</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow className="hover:bg-transparent">
-                {PAYMENT_MODES.map((mode) => (
-                  <TableCell
-                    key={mode}
-                    className="text-right tabular-nums text-[#1C1917] whitespace-nowrap"
-                  >
-                    {formatPaise(summary.byPaymentMode[mode])}
-                  </TableCell>
-                ))}
-                <TableCell className="text-right tabular-nums font-semibold text-[#1C1917] whitespace-nowrap">
-                  {formatPaise(summary.totalCollectedPaise)}
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-        </section>
-      )}
-
-      {/* Day ledger tabs */}
-      <SegmentedControl
-        ariaLabel="Collection ledger view"
-        size="sm"
+      <Tabs
         value={ledgerTab}
-        onChange={setLedgerTab}
-        options={[
-          { value: "all", label: "All bills" },
-          { value: "discounts", label: "Discounts" },
-          { value: "due_payments", label: "Due payments" },
-          { value: "pending_dues", label: "Pending dues" },
-        ]}
-      />
+        onValueChange={(next) =>
+          setLedgerTab(
+            next as "all" | "discounts" | "due_payments" | "pending_dues"
+          )
+        }
+        className="space-y-4"
+      >
+        <TabsList>
+          <TabsTrigger value="all">All bills</TabsTrigger>
+          <TabsTrigger value="discounts">Discounts</TabsTrigger>
+          <TabsTrigger value="due_payments">Due payments</TabsTrigger>
+          <TabsTrigger value="pending_dues">Pending dues</TabsTrigger>
+        </TabsList>
 
-      {ledgerTab === "all" && (
-        <BillsLedgerTable
-          bills={allBills}
-          loading={allBillsStatus === "LoadingFirstPage"}
-          canLoadMore={allBillsStatus === "CanLoadMore"}
-          onLoadMore={() => loadMoreAllBills(25)}
-          emptyText="No bills recorded for this IST date."
-          showDiscountColumns={false}
-          isOffline={isOffline}
-          onCollectDue={setCollectTarget}
-        />
-      )}
+        <TabsContent value="all">
+          <BillsLedgerTable
+            bills={allBills}
+            loading={allBillsStatus === "LoadingFirstPage"}
+            canLoadMore={allBillsStatus === "CanLoadMore"}
+            onLoadMore={() => loadMoreAllBills(25)}
+            emptyText="No bills recorded for this IST date."
+            showDiscountColumns={false}
+            isOffline={isOffline}
+            onCollectDue={setCollectTarget}
+          />
+        </TabsContent>
 
-      {ledgerTab === "discounts" && (
-        <BillsLedgerTable
-          bills={discountedBills}
-          loading={discountedStatus === "LoadingFirstPage"}
-          canLoadMore={discountedStatus === "CanLoadMore"}
-          onLoadMore={() => loadMoreDiscounted(25)}
-          emptyText="No discounted bills for this IST date."
-          showDiscountColumns
-          isOffline={isOffline}
-          onCollectDue={setCollectTarget}
-        />
-      )}
+        <TabsContent value="discounts">
+          <BillsLedgerTable
+            bills={discountedBills}
+            loading={discountedStatus === "LoadingFirstPage"}
+            canLoadMore={discountedStatus === "CanLoadMore"}
+            onLoadMore={() => loadMoreDiscounted(25)}
+            emptyText="No discounted bills for this IST date."
+            showDiscountColumns
+            isOffline={isOffline}
+            onCollectDue={setCollectTarget}
+          />
+        </TabsContent>
 
-      {ledgerTab === "due_payments" && (
-        <section className="border-y border-[#E8E5DF] bg-white">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Time (IST)</TableHead>
-                <TableHead>Bill No</TableHead>
-                <TableHead>Mode</TableHead>
-                <TableHead>Collected by</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {duePaymentsStatus === "LoadingFirstPage" &&
-                Array.from({ length: 3 }).map((_, idx) => (
-                  <TableRow key={idx} className="hover:bg-transparent">
-                    <TableCell colSpan={5}>
-                      <div className="opd-skel h-6 w-full" />
+        <TabsContent value="due_payments">
+          <section className="border-y border-border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Time (IST)</TableHead>
+                  <TableHead>Bill No</TableHead>
+                  <TableHead>Mode</TableHead>
+                  <TableHead>Collected by</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {duePaymentsStatus === "LoadingFirstPage" &&
+                  Array.from({ length: 3 }).map((_, idx) => (
+                    <TableRow key={idx} className="hover:bg-transparent">
+                      <TableCell colSpan={5}>
+                        <Skeleton className="h-6 w-full" />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                {duePaymentsStatus !== "LoadingFirstPage" &&
+                  duePayments.length === 0 && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell
+                        colSpan={5}
+                        className="py-10 text-center text-muted-foreground"
+                      >
+                        No due settlements collected on this IST date.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                {duePayments.map((pay) => (
+                  <TableRow key={pay._id}>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+                      {formatIstDateTime(pay.createdAt)}
+                    </TableCell>
+                    <TableCell className="opd-mono whitespace-nowrap text-xs font-medium text-foreground">
+                      {pay.billNo}
+                    </TableCell>
+                    <TableCell className="text-secondary-foreground">
+                      {PAYMENT_MODE_LABELS[pay.paymentMode]}
+                      {pay.paymentRef ? ` · ${pay.paymentRef}` : ""}
+                    </TableCell>
+                    <TableCell className="text-secondary-foreground">
+                      {pay.collectedByName}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-medium text-foreground tabular-nums">
+                      {formatPaise(pay.amountPaise)}
                     </TableCell>
                   </TableRow>
                 ))}
-              {duePaymentsStatus !== "LoadingFirstPage" &&
-                duePayments.length === 0 && (
-                  <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={5} className="py-10 text-center text-[#6B655E]">
-                      No due settlements collected on this IST date.
-                    </TableCell>
-                  </TableRow>
-                )}
-              {duePayments.map((pay) => (
-                <TableRow key={pay._id}>
-                  <TableCell className="tabular-nums text-[13px] text-[#6B655E] whitespace-nowrap">
-                    {formatIstDateTime(pay.createdAt)}
-                  </TableCell>
-                  <TableCell className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
-                    {pay.billNo}
-                  </TableCell>
-                  <TableCell className="text-[#57534E]">
-                    {PAYMENT_MODE_LABELS[pay.paymentMode]}
-                    {pay.paymentRef ? ` · ${pay.paymentRef}` : ""}
-                  </TableCell>
-                  <TableCell className="text-[#57534E]">
-                    {pay.collectedByName}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums font-medium text-[#1C1917] whitespace-nowrap">
-                    {formatPaise(pay.amountPaise)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          {duePaymentsStatus === "CanLoadMore" && (
-            <div className="flex justify-center border-t border-[#E8E5DF] py-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => loadMoreDuePayments(25)}
-              >
-                Load more
-              </Button>
-            </div>
-          )}
-        </section>
-      )}
+              </TableBody>
+            </Table>
+            {duePaymentsStatus === "CanLoadMore" && (
+              <div className="flex justify-center border-t border-border py-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadMoreDuePayments(25)}
+                >
+                  Load more
+                </Button>
+              </div>
+            )}
+          </section>
+        </TabsContent>
 
-      {ledgerTab === "pending_dues" && (
-        <BillsLedgerTable
-          bills={pendingDues}
-          loading={pendingDuesStatus === "LoadingFirstPage"}
-          canLoadMore={pendingDuesStatus === "CanLoadMore"}
-          onLoadMore={() => loadMorePendingDues(25)}
-          emptyText="No outstanding unpaid bills."
-          showDiscountColumns={false}
-          isOffline={isOffline}
-          onCollectDue={setCollectTarget}
-        />
-      )}
+        <TabsContent value="pending_dues">
+          <BillsLedgerTable
+            bills={pendingDues}
+            loading={pendingDuesStatus === "LoadingFirstPage"}
+            canLoadMore={pendingDuesStatus === "CanLoadMore"}
+            onLoadMore={() => loadMorePendingDues(25)}
+            emptyText="No outstanding unpaid bills."
+            showDiscountColumns={false}
+            isOffline={isOffline}
+            onCollectDue={setCollectTarget}
+          />
+        </TabsContent>
+      </Tabs>
 
       <CollectDueDialog
         bill={collectTarget}
@@ -458,20 +451,20 @@ function SummaryCell({
 }) {
   return (
     <div className="px-4 py-4 tabular-nums">
-      <div className="text-[12px] font-medium text-[#6B655E]">{label}</div>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div
         className={cn(
-          "mt-1 text-[18px] leading-6 font-medium tracking-[-0.01em] whitespace-nowrap",
+          "mt-1 whitespace-nowrap text-base font-semibold tracking-tight",
           tone === "warn"
-            ? "text-[#7C4A03]"
+            ? "text-warning"
             : tone === "crit"
-              ? "text-[#8E2420]"
-              : "text-[#1C1917]"
+              ? "text-destructive-text"
+              : "text-foreground"
         )}
       >
         {value}
       </div>
-      {sub && <div className="mt-0.5 text-[12px] text-[#6B655E]">{sub}</div>}
+      {sub && <div className="mt-0.5 text-xs text-muted-foreground">{sub}</div>}
     </div>
   );
 }
@@ -497,7 +490,7 @@ function BillsLedgerTable({
 }) {
   const colSpan = 7;
   return (
-    <section className="border-y border-[#E8E5DF] bg-white">
+    <section className="border-y border-border bg-card">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -527,14 +520,17 @@ function BillsLedgerTable({
             Array.from({ length: 4 }).map((_, idx) => (
               <TableRow key={idx} className="hover:bg-transparent">
                 <TableCell colSpan={colSpan}>
-                  <div className="opd-skel h-6 w-full" />
+                  <Skeleton className="h-6 w-full" />
                 </TableCell>
               </TableRow>
             ))}
 
           {!loading && bills.length === 0 && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={colSpan} className="py-10 text-center text-[#6B655E]">
+              <TableCell
+                colSpan={colSpan}
+                className="py-10 text-center text-muted-foreground"
+              >
                 {emptyText}
               </TableCell>
             </TableRow>
@@ -542,28 +538,30 @@ function BillsLedgerTable({
 
           {bills.map((bill) => (
             <TableRow key={bill._id}>
-              <TableCell className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
+              <TableCell className="opd-mono whitespace-nowrap text-xs font-medium text-foreground">
                 {bill.billNo}
               </TableCell>
               <TableCell className="whitespace-nowrap">
-                <div className="text-[#1C1917]">{bill.patientSnapshot.fullName}</div>
-                <div className="opd-mono text-[11px] text-[#6B655E] whitespace-nowrap">
+                <div className="text-foreground">
+                  {bill.patientSnapshot.fullName}
+                </div>
+                <div className="opd-mono whitespace-nowrap text-xs text-muted-foreground">
                   {bill.patientSnapshot.uhid}
                 </div>
               </TableCell>
 
               {showDiscountColumns ? (
                 <>
-                  <TableCell className="text-right tabular-nums text-[#7C4A03] whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-right text-warning tabular-nums">
                     {formatPaise(bill.discountPaise)}
                   </TableCell>
-                  <TableCell className="text-[#57534E]">
+                  <TableCell className="text-secondary-foreground">
                     {bill.discountCategory ?? "—"}
                   </TableCell>
-                  <TableCell className="text-[#1C1917]">
+                  <TableCell className="text-foreground">
                     {bill.discountApprover ?? "—"}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums font-medium text-[#1C1917] whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-right font-medium text-foreground tabular-nums">
                     {formatPaise(bill.netPaise)}
                   </TableCell>
                   <TableCell className="text-right">
@@ -579,31 +577,33 @@ function BillsLedgerTable({
               ) : (
                 <>
                   <TableCell className="whitespace-nowrap">
-                    <div className="tabular-nums text-[13px] text-[#57534E]">
+                    <div className="text-xs text-secondary-foreground tabular-nums">
                       {formatIstDateTime(bill.createdAt)}
                     </div>
-                    <div className="text-[12px] text-[#6B655E]">
+                    <div className="text-xs text-muted-foreground">
                       {PAYMENT_MODE_LABELS[bill.paymentMode]}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums text-[#1C1917] whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-right text-foreground tabular-nums">
                     {formatPaise(bill.netPaise)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums text-[#57534E] whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-right text-secondary-foreground tabular-nums">
                     {formatPaise(bill.receivedPaise)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-right tabular-nums">
                     {bill.status === "cancelled" ? (
-                      <span className="text-[#6B655E]">—</span>
+                      <span className="text-muted-foreground">—</span>
                     ) : bill.duePaise > 0 ? (
-                      <span className="font-medium text-[#7C4A03]">
+                      <span className="font-medium text-warning">
                         {formatPaise(bill.duePaise)}
                       </span>
                     ) : (
-                      <span className="text-[#6B655E]">{formatPaise(0)}</span>
+                      <span className="text-muted-foreground">
+                        {formatPaise(0)}
+                      </span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-right">
                     {bill.status === "cancelled" ? (
                       <StatusDot tone="crit" label="Cancelled" />
                     ) : bill.status === "partial" && bill.duePaise > 0 ? (
@@ -627,7 +627,7 @@ function BillsLedgerTable({
       </Table>
 
       {canLoadMore && (
-        <div className="flex justify-center border-t border-[#E8E5DF] py-3">
+        <div className="flex justify-center border-t border-border py-3">
           <Button variant="outline" size="sm" onClick={onLoadMore}>
             Load more
           </Button>

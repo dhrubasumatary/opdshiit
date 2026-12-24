@@ -9,15 +9,26 @@ import {
   PAYMENT_MODE_LABELS,
 } from "../../convex/lib/constants";
 import { formatIstDateTime, formatPaise } from "../lib/format";
+import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { SegmentedControl } from "./ui/segmented-control";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./ui/table";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 export function BillReceiptPrint({
   bill,
@@ -33,9 +44,9 @@ export function BillReceiptPrint({
   onOpenChange: (open: boolean) => void;
 }) {
   const [hideDiscount, setHideDiscount] = useState(false);
-  const [packagePrintMode, setPackagePrintMode] = useState<"summary" | "itemized">(
-    "summary"
-  );
+  const [packagePrintMode, setPackagePrintMode] = useState<
+    "summary" | "itemized"
+  >("summary");
 
   useEffect(() => {
     if (bill) {
@@ -51,134 +62,175 @@ export function BillReceiptPrint({
 
   if (!bill) return null;
 
+  const paymentsLoading = open && duePayments === undefined;
   const hasPackages = bill.items.some((item) => item.kind === "package");
+  const totalLineDiscountPaise = bill.items.reduce(
+    (sum, item) => sum + item.lineDiscountPaise,
+    0
+  );
+  const hasBillLevelDiscount = bill.discountPaise > totalLineDiscountPaise;
   const showDiscountRows = !hideDiscount && bill.discountPaise > 0;
+  // When hiding discounts on a bill that has a bill-level discount, hide individual
+  // line amounts so line items never visibly contradict Total Payable.
+  const suppressLineAmounts = hideDiscount && hasBillLevelDiscount;
+
   const settlements = duePayments ?? [];
-  const settledDuePaise = settlements.reduce((sum, p) => sum + p.amountPaise, 0);
+  const settledDuePaise = settlements.reduce(
+    (sum, p) => sum + p.amountPaise,
+    0
+  );
   const initialReceivedPaise = Math.max(0, bill.receivedPaise - settledDuePaise);
 
   const sheetBody = (
     <>
-      <div className="flex items-start justify-between gap-4 border-b border-[#E8E5DF] pb-4">
+      <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
         <div>
-          <h2 className="text-[18px] leading-6 font-semibold tracking-tight text-[#1C1917]">
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">
             OPD Desk
           </h2>
-          <p className="text-[12px] text-[#57534E]">
+          <p className="text-xs text-secondary-foreground">
             Outpatient Billing Receipt
           </p>
         </div>
-        <div className="text-right text-[12px] tabular-nums">
-          <div className="opd-mono font-medium text-[#1C1917]">{bill.billNo}</div>
+        <div className="text-right text-xs tabular-nums">
+          <div className="opd-mono font-medium text-foreground">
+            {bill.billNo}
+          </div>
           {bill.labNo && (
-            <div className="opd-mono text-[#57534E]">Lab No: {bill.labNo}</div>
+            <div className="opd-mono text-secondary-foreground">
+              Lab No: {bill.labNo}
+            </div>
           )}
-          <div className="text-[#6B655E]">{formatIstDateTime(bill.createdAt)}</div>
+          <div className="text-muted-foreground">
+            {formatIstDateTime(bill.createdAt)}
+          </div>
         </div>
       </div>
 
       {bill.status === "cancelled" && (
-        <div className="mt-4 rounded-[5px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] font-medium text-[#8E2420]">
-          CANCELLED — {bill.cancelReason}
-        </div>
+        <Alert variant="destructive" className="mt-4">
+          <AlertDescription className="font-medium">
+            CANCELLED
+            {bill.cancelledAt ? ` (${formatIstDateTime(bill.cancelledAt)})` : ""}
+            {bill.cancelReason ? ` — ${bill.cancelReason}` : ""}
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="opd-print-avoid-break grid grid-cols-2 gap-x-6 gap-y-1.5 border-b border-[#E8E5DF] py-4 text-[13px]">
+      <div className="opd-print-avoid-break grid grid-cols-2 gap-x-6 gap-y-1.5 border-b border-border py-4 text-sm">
         <div>
-          <span className="text-[#6B655E]">Patient: </span>
-          <span className="font-medium text-[#1C1917]">
+          <span className="text-muted-foreground">Patient: </span>
+          <span className="font-medium text-foreground">
             {bill.patientSnapshot.fullName}
           </span>
         </div>
         <div className="text-right">
-          <span className="text-[#6B655E]">UHID: </span>
-          <span className="opd-mono text-[12px] text-[#1C1917]">
+          <span className="text-muted-foreground">UHID: </span>
+          <span className="opd-mono text-xs text-foreground">
             {bill.patientSnapshot.uhid}
           </span>
         </div>
         <div className="tabular-nums">
-          <span className="text-[#6B655E]">Age / Sex: </span>
-          <span className="text-[#1C1917]">
+          <span className="text-muted-foreground">Age / Sex: </span>
+          <span className="text-foreground">
             {bill.patientSnapshot.ageLabel} /{" "}
             {formatGenderShort(bill.patientSnapshot.gender)}
           </span>
         </div>
         <div className="text-right tabular-nums">
-          <span className="text-[#6B655E]">Mobile: </span>
-          <span className="text-[#1C1917]">{bill.patientSnapshot.mobile}</span>
+          <span className="text-muted-foreground">Mobile: </span>
+          <span className="text-foreground">{bill.patientSnapshot.mobile}</span>
         </div>
       </div>
 
-      <table className="mt-4 w-full border-collapse text-[13px]">
-        <thead>
-          <tr className="border-b border-[#E8E5DF] text-[12px] font-medium text-[#57534E]">
-            <th className="py-2 text-left">Item</th>
-            <th className="py-2 text-right">Qty</th>
-            <th className="py-2 text-right">Amount</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[#E8E5DF]">
-          {bill.items.map((item, idx) => {
-            const displayAmount = hideDiscount
-              ? item.lineNetPaise
-              : item.lineGrossPaise;
-            return (
-              <tr key={`${item.code}-${idx}`}>
-                <td className="py-2.5 pr-4 align-top">
-                  <div className="font-medium text-[#1C1917]">{item.name}</div>
-                  <div className="opd-mono text-[11px] text-[#6B655E]">
-                    {item.code}
-                  </div>
-                  {item.kind === "package" &&
-                    packagePrintMode === "itemized" &&
-                    item.includedServices &&
-                    item.includedServices.length > 0 && (
-                      <ul className="mt-1 space-y-0.5 pl-3 text-[12px] text-[#57534E]">
-                        {item.includedServices.map((svc) => (
-                          <li key={svc.code}>
-                            · {svc.name} ({svc.code})
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                </td>
-                <td className="py-2.5 text-right align-top tabular-nums text-[#1C1917]">
-                  {item.quantity}
-                </td>
-                <td className="py-2.5 text-right align-top tabular-nums font-medium text-[#1C1917] whitespace-nowrap">
-                  {formatPaise(displayAmount)}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="mt-4">
+        <Table>
+          <TableHeader className="bg-transparent">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-0">Item</TableHead>
+              <TableHead className="px-2 text-right">Qty</TableHead>
+              <TableHead className="px-0 text-right">Amount</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {bill.items.map((item, idx) => {
+              const displayAmount = hideDiscount
+                ? item.lineNetPaise
+                : item.lineGrossPaise;
+              return (
+                <TableRow
+                  key={`${item.code}-${idx}`}
+                  className="hover:bg-transparent"
+                >
+                  <TableCell className="px-0 pr-4 align-top">
+                    <div className="font-medium text-foreground">
+                      {item.name}
+                    </div>
+                    <div className="opd-mono text-xs text-muted-foreground">
+                      {item.code}
+                    </div>
+                    {item.kind === "package" &&
+                      packagePrintMode === "itemized" &&
+                      item.includedServices &&
+                      item.includedServices.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 pl-3 text-xs text-secondary-foreground">
+                          {item.includedServices.map((svc) => (
+                            <li key={svc.code}>
+                              · {svc.name} ({svc.code})
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                  </TableCell>
+                  <TableCell className="px-2 text-right align-top tabular-nums">
+                    {item.quantity}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap px-0 text-right align-top font-medium tabular-nums">
+                    {suppressLineAmounts
+                      ? "Included"
+                      : formatPaise(displayAmount)}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
 
-      <div className="opd-print-avoid-break mt-4 space-y-1.5 border-t border-[#E8E5DF] pt-3 text-[13px] tabular-nums">
+      {suppressLineAmounts && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Bill-level pricing applied to total below.
+        </p>
+      )}
+
+      <div className="opd-print-avoid-break mt-4 space-y-1.5 border-t border-border pt-3 text-sm tabular-nums">
         {showDiscountRows && (
           <>
-            <div className="flex justify-between text-[#57534E]">
+            <div className="flex justify-between text-secondary-foreground">
               <span>Gross</span>
               <span>{formatPaise(bill.grossPaise)}</span>
             </div>
-            <div className="flex justify-between text-[#57534E]">
+            <div className="flex justify-between text-secondary-foreground">
               <span>
                 Discount
                 {bill.discountCategory ? ` (${bill.discountCategory})` : ""}
-                {bill.discountApprover ? ` — approved by ${bill.discountApprover}` : ""}
               </span>
               <span>−{formatPaise(bill.discountPaise)}</span>
             </div>
           </>
         )}
 
-        <div className="flex justify-between pt-1 text-[16px] font-semibold text-[#1C1917]">
+        <div className="flex justify-between pt-1 text-base font-semibold text-foreground">
           <span>Total</span>
           <span>{formatPaise(bill.netPaise)}</span>
         </div>
 
-        {settlements.length === 0 ? (
-          <div className="flex justify-between text-[#57534E]">
+        {paymentsLoading ? (
+          <div className="text-xs text-muted-foreground">
+            Loading payment records...
+          </div>
+        ) : settlements.length === 0 ? (
+          <div className="flex justify-between text-secondary-foreground">
             <span>
               Received ({PAYMENT_MODE_LABELS[bill.paymentMode]}
               {bill.paymentRef ? ` · ${bill.paymentRef}` : ""})
@@ -188,7 +240,7 @@ export function BillReceiptPrint({
         ) : (
           <>
             {initialReceivedPaise > 0 && (
-              <div className="flex justify-between text-[#57534E]">
+              <div className="flex justify-between text-secondary-foreground">
                 <span>
                   Initial payment ({PAYMENT_MODE_LABELS[bill.paymentMode]}
                   {bill.paymentRef ? ` · ${bill.paymentRef}` : ""})
@@ -197,7 +249,10 @@ export function BillReceiptPrint({
               </div>
             )}
             {settlements.map((pay) => (
-              <div key={pay._id} className="flex justify-between text-[#57534E]">
+              <div
+                key={pay._id}
+                className="flex justify-between text-secondary-foreground"
+              >
                 <span>
                   Due payment · {formatIstDateTime(pay.createdAt)} (
                   {PAYMENT_MODE_LABELS[pay.paymentMode]}
@@ -206,7 +261,7 @@ export function BillReceiptPrint({
                 <span>{formatPaise(pay.amountPaise)}</span>
               </div>
             ))}
-            <div className="flex justify-between border-t border-[#E8E5DF] pt-1.5 font-medium text-[#1C1917]">
+            <div className="flex justify-between border-t border-border pt-1.5 font-medium text-foreground">
               <span>Total received</span>
               <span>{formatPaise(bill.receivedPaise)}</span>
             </div>
@@ -214,7 +269,7 @@ export function BillReceiptPrint({
         )}
 
         {bill.duePaise > 0 && (
-          <div className="flex justify-between font-medium text-[#7C4A03]">
+          <div className="flex justify-between font-semibold text-warning">
             <span>Balance due</span>
             <span>{formatPaise(bill.duePaise)}</span>
           </div>
@@ -222,8 +277,10 @@ export function BillReceiptPrint({
       </div>
 
       {(bill.homeCollector || bill.remarks) && (
-        <div className="opd-print-avoid-break mt-4 space-y-1 border-t border-[#E8E5DF] pt-3 text-[12px] text-[#57534E]">
-          {bill.homeCollector && <div>Home collector: {bill.homeCollector}</div>}
+        <div className="opd-print-avoid-break mt-4 space-y-1 border-t border-border pt-3 text-xs text-secondary-foreground">
+          {bill.homeCollector && (
+            <div>Home collector: {bill.homeCollector}</div>
+          )}
           {bill.remarks && <div>Remarks: {bill.remarks}</div>}
         </div>
       )}
@@ -233,57 +290,62 @@ export function BillReceiptPrint({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-[740px] gap-0 overflow-hidden bg-[#ECEAE3] p-0">
-          <div className="opd-no-print flex flex-wrap items-center justify-between gap-3 border-b border-[#DDDAD0] bg-[#F8F7F4] px-5 py-3 pr-12">
-            <DialogHeader className="p-0 pr-0">
-              <DialogTitle className="text-[15px]">Receipt preview</DialogTitle>
-              <DialogDescription className="opd-mono text-[12px]">
+        <DialogContent className="max-w-3xl bg-stage">
+          <DialogHeader className="opd-no-print flex-row flex-wrap items-center justify-between gap-3 border-b border-paper-border bg-background">
+            <div className="flex flex-col gap-0.5">
+              <DialogTitle>Receipt preview</DialogTitle>
+              <DialogDescription className="opd-mono">
                 {bill.billNo}
               </DialogDescription>
-            </DialogHeader>
+            </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-2 text-[13px] text-[#1C1917] cursor-pointer">
-                <input
-                  type="checkbox"
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+                <Checkbox
                   checked={hideDiscount}
-                  onChange={(e) => setHideDiscount(e.target.checked)}
-                  className="size-4 accent-[#1F5C58]"
+                  onCheckedChange={(checked) => setHideDiscount(checked === true)}
                 />
-                Print no disc
+                Hide discount on copy
               </label>
 
               {hasPackages && (
-                <SegmentedControl
-                  ariaLabel="Package print mode"
+                <ToggleGroup
+                  type="single"
                   size="sm"
+                  aria-label="Package print mode"
                   value={packagePrintMode}
-                  onChange={setPackagePrintMode}
-                  options={[
-                    { value: "summary", label: "Summary" },
-                    { value: "itemized", label: "Itemized" },
-                  ]}
-                />
+                  onValueChange={(next) => {
+                    if (next)
+                      setPackagePrintMode(next as "summary" | "itemized");
+                  }}
+                >
+                  <ToggleGroupItem value="summary">Summary</ToggleGroupItem>
+                  <ToggleGroupItem value="itemized">Itemized</ToggleGroupItem>
+                </ToggleGroup>
               )}
 
-              <Button size="sm" onClick={() => window.print()}>
+              <Button
+                size="sm"
+                disabled={paymentsLoading}
+                onClick={() => window.print()}
+              >
                 <Printer className="size-3.5" strokeWidth={1.6} />
-                Print
+                {paymentsLoading ? "Loading..." : "Print"}
               </Button>
             </div>
-          </div>
+          </DialogHeader>
 
-          <div className="max-h-[76vh] overflow-y-auto bg-[#ECEAE3] p-6 sm:p-8">
-            <div className="opd-print-preview opd-paper-shadow mx-auto max-w-[600px] border border-[#DDDAD0] bg-[#FAF8F4] p-7 text-[#1C1917]">
+          <DialogBody className="bg-stage p-6">
+            <div className="opd-print-preview opd-paper-shadow mx-auto max-w-xl border border-paper-border bg-paper p-6 text-foreground">
               {sheetBody}
             </div>
-          </div>
+          </DialogBody>
         </DialogContent>
       </Dialog>
 
       {open &&
         createPortal(
-          <div className="opd-print-only opd-print-sheet bg-white text-[#1C1917]">
+          <div className="opd-print-only opd-print-sheet bg-card text-foreground">
             {sheetBody}
           </div>,
           document.body

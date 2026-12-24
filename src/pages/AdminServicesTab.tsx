@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { MoreHorizontal } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import {
@@ -10,17 +11,25 @@ import {
   type ServiceDepartmentValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { SegmentedControl } from "../components/ui/segmented-control";
-import { StatusDot } from "../components/ui/status-dot";
+import { Checkbox } from "../components/ui/checkbox";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import {
@@ -30,6 +39,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { Skeleton } from "../components/ui/skeleton";
+import { StatusDot } from "../components/ui/status-dot";
 import {
   Table,
   TableBody,
@@ -38,6 +49,7 @@ import {
   TableHeader,
   TableRow,
 } from "../components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { formatPaise } from "../lib/format";
 
 type PackageRow = Doc<"packages"> & {
@@ -112,21 +124,20 @@ export function AdminServicesTab({
   }
 
   return (
-    <div className="space-y-3">
+    <Tabs
+      value={subTab}
+      onValueChange={(next) => setSubTab(next as "services" | "packages")}
+      className="space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl
-          ariaLabel="Catalog section"
-          size="sm"
-          value={subTab}
-          onChange={setSubTab}
-          options={[
-            { value: "services", label: "Services" },
-            { value: "packages", label: "Packages" },
-          ]}
-        />
+        <TabsList>
+          <TabsTrigger value="services">Services</TabsTrigger>
+          <TabsTrigger value="packages">Packages</TabsTrigger>
+        </TabsList>
 
         {subTab === "services" ? (
           <Button
+            size="sm"
             disabled={isOffline}
             onClick={() => {
               setEditingService(null);
@@ -137,6 +148,7 @@ export function AdminServicesTab({
           </Button>
         ) : (
           <Button
+            size="sm"
             disabled={isOffline}
             onClick={() => {
               setEditingPackage(null);
@@ -148,8 +160,8 @@ export function AdminServicesTab({
         )}
       </div>
 
-      {subTab === "services" ? (
-        <section className="border-y border-[#E8E5DF] bg-white">
+      <TabsContent value="services">
+        <section className="border-y border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -166,14 +178,17 @@ export function AdminServicesTab({
                 Array.from({ length: 4 }).map((_, idx) => (
                   <TableRow key={idx} className="hover:bg-transparent">
                     <TableCell colSpan={6}>
-                      <div className="opd-skel h-6 w-full" />
+                      <Skeleton className="h-6 w-full" />
                     </TableCell>
                   </TableRow>
                 ))}
 
               {servicesStatus !== "LoadingFirstPage" && services.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="py-8 text-center text-[#6B655E]">
+                  <TableCell
+                    colSpan={6}
+                    className="py-8 text-center text-muted-foreground"
+                  >
                     No services configured yet.
                   </TableCell>
                 </TableRow>
@@ -181,14 +196,14 @@ export function AdminServicesTab({
 
               {services.map((svc) => (
                 <TableRow key={svc._id}>
-                  <TableCell className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
+                  <TableCell className="opd-mono whitespace-nowrap text-xs font-medium text-foreground">
                     {svc.code}
                   </TableCell>
-                  <TableCell className="text-[#1C1917]">{svc.name}</TableCell>
-                  <TableCell className="text-[#57534E] whitespace-nowrap">
+                  <TableCell className="text-foreground">{svc.name}</TableCell>
+                  <TableCell className="whitespace-nowrap text-secondary-foreground">
                     {DEPARTMENT_LABELS[svc.department]}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums text-[#1C1917] whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-right text-foreground tabular-nums">
                     {formatPaise(svc.pricePaise)}
                   </TableCell>
                   <TableCell>
@@ -199,25 +214,35 @@ export function AdminServicesTab({
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex justify-end gap-4">
-                      <Button
-                        variant="link"
-                        disabled={isOffline || busyId === svc._id}
-                        onClick={() => {
-                          setEditingService(svc);
-                          setServiceDialogOpen(true);
-                        }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant="link"
-                        disabled={isOffline || busyId === svc._id}
-                        onClick={() => void toggleService(svc)}
-                      >
-                        {svc.isActive ? "Deactivate" : "Activate"}
-                      </Button>
-                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={isOffline || busyId === svc._id}
+                          aria-label={`Actions for ${svc.code}`}
+                        >
+                          <MoreHorizontal className="size-4" strokeWidth={1.6} />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            setEditingService(svc);
+                            setServiceDialogOpen(true);
+                          }}
+                        >
+                          Edit service
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant={svc.isActive ? "destructive" : "default"}
+                          onSelect={() => void toggleService(svc)}
+                        >
+                          {svc.isActive ? "Deactivate" : "Activate"}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </TableCell>
                 </TableRow>
               ))}
@@ -225,7 +250,7 @@ export function AdminServicesTab({
           </Table>
 
           {servicesStatus === "CanLoadMore" && (
-            <div className="flex justify-center border-t border-[#E8E5DF] py-3">
+            <div className="flex justify-center border-t border-border py-3">
               <Button
                 variant="outline"
                 size="sm"
@@ -236,8 +261,10 @@ export function AdminServicesTab({
             </div>
           )}
         </section>
-      ) : (
-        <section className="border-y border-[#E8E5DF] bg-white">
+      </TabsContent>
+
+      <TabsContent value="packages">
+        <section className="border-y border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -254,14 +281,17 @@ export function AdminServicesTab({
                 Array.from({ length: 3 }).map((_, idx) => (
                   <TableRow key={idx} className="hover:bg-transparent">
                     <TableCell colSpan={6}>
-                      <div className="opd-skel h-6 w-full" />
+                      <Skeleton className="h-6 w-full" />
                     </TableCell>
                   </TableRow>
                 ))}
 
               {packagesStatus !== "LoadingFirstPage" && packages.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="py-8 text-center text-[#6B655E]">
+                  <TableCell
+                    colSpan={6}
+                    className="py-8 text-center text-muted-foreground"
+                  >
                     No packages configured yet.
                   </TableCell>
                 </TableRow>
@@ -269,14 +299,14 @@ export function AdminServicesTab({
 
               {packages.map((pkg) => (
                 <TableRow key={pkg._id}>
-                  <TableCell className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
+                  <TableCell className="opd-mono whitespace-nowrap text-xs font-medium text-foreground">
                     {pkg.code}
                   </TableCell>
-                  <TableCell className="text-[#1C1917]">{pkg.name}</TableCell>
-                  <TableCell className="opd-mono text-[11px] text-[#6B655E]">
+                  <TableCell className="text-foreground">{pkg.name}</TableCell>
+                  <TableCell className="opd-mono text-xs text-muted-foreground">
                     {pkg.includedServices.map((s) => s.code).join(", ")}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums text-[#1C1917] whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap text-right text-foreground tabular-nums">
                     {formatPaise(pkg.pricePaise)}
                   </TableCell>
                   <TableCell>
@@ -287,25 +317,35 @@ export function AdminServicesTab({
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex justify-end gap-4">
-                      <Button
-                        variant="link"
-                        disabled={isOffline || busyId === pkg._id}
-                        onClick={() => {
-                          setEditingPackage(pkg);
-                          setPackageDialogOpen(true);
-                        }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant="link"
-                        disabled={isOffline || busyId === pkg._id}
-                        onClick={() => void togglePackage(pkg)}
-                      >
-                        {pkg.isActive ? "Deactivate" : "Activate"}
-                      </Button>
-                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={isOffline || busyId === pkg._id}
+                          aria-label={`Actions for ${pkg.code}`}
+                        >
+                          <MoreHorizontal className="size-4" strokeWidth={1.6} />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            setEditingPackage(pkg);
+                            setPackageDialogOpen(true);
+                          }}
+                        >
+                          Edit package
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant={pkg.isActive ? "destructive" : "default"}
+                          onSelect={() => void togglePackage(pkg)}
+                        >
+                          {pkg.isActive ? "Deactivate" : "Activate"}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </TableCell>
                 </TableRow>
               ))}
@@ -313,7 +353,7 @@ export function AdminServicesTab({
           </Table>
 
           {packagesStatus === "CanLoadMore" && (
-            <div className="flex justify-center border-t border-[#E8E5DF] py-3">
+            <div className="flex justify-center border-t border-border py-3">
               <Button
                 variant="outline"
                 size="sm"
@@ -324,7 +364,7 @@ export function AdminServicesTab({
             </div>
           )}
         </section>
-      )}
+      </TabsContent>
 
       <ServiceDialog
         open={serviceDialogOpen}
@@ -341,7 +381,7 @@ export function AdminServicesTab({
         onOpenChange={setPackageDialogOpen}
         onSaved={(message) => onNotice("success", message)}
       />
-    </div>
+    </Tabs>
   );
 }
 
@@ -362,7 +402,8 @@ function ServiceDialog({
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [alias, setAlias] = useState("");
-  const [department, setDepartment] = useState<ServiceDepartmentValue>("hematology");
+  const [department, setDepartment] =
+    useState<ServiceDepartmentValue>("hematology");
   const [rateRupees, setRateRupees] = useState("");
   const [sampleType, setSampleType] = useState("");
   const [requiresReport, setRequiresReport] = useState(true);
@@ -423,112 +464,115 @@ function ServiceDialog({
         <DialogHeader>
           <DialogTitle>{editing ? "Edit service" : "Add service"}</DialogTitle>
           <DialogDescription>
-            Rates are stored internally in integer paise.
+            Configure test code, department, and billing rate.
           </DialogDescription>
         </DialogHeader>
 
-        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="grid grid-cols-2 gap-3">
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={handleSubmit}
+          noValidate
+        >
+          <DialogBody className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="svc-code">Code</Label>
+                <Input
+                  id="svc-code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="e.g. CBC"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="svc-rate">Rate (₹)</Label>
+                <Input
+                  id="svc-rate"
+                  type="text"
+                  inputMode="decimal"
+                  value={rateRupees}
+                  onChange={(e) => setRateRupees(e.target.value)}
+                  placeholder="350"
+                  className="text-right tabular-nums"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
-              <Label htmlFor="svc-code">Code</Label>
+              <Label htmlFor="svc-name">Name</Label>
               <Input
-                id="svc-code"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="e.g. CBC"
+                id="svc-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Complete Blood Count (CBC)"
                 disabled={submitting || isOffline}
               />
             </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="svc-dept">Department</Label>
+                <Select
+                  value={department}
+                  onValueChange={(value) =>
+                    setDepartment(value as ServiceDepartmentValue)
+                  }
+                  disabled={submitting || isOffline}
+                >
+                  <SelectTrigger id="svc-dept">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SERVICE_DEPARTMENTS.map((dept) => (
+                      <SelectItem key={dept} value={dept}>
+                        {DEPARTMENT_LABELS[dept]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="svc-sample">Sample type</Label>
+                <Input
+                  id="svc-sample"
+                  value={sampleType}
+                  onChange={(e) => setSampleType(e.target.value)}
+                  placeholder="EDTA Blood"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
-              <Label htmlFor="svc-rate">Rate (₹)</Label>
+              <Label htmlFor="svc-alias">Search keywords</Label>
               <Input
-                id="svc-rate"
-                type="text"
-                inputMode="decimal"
-                value={rateRupees}
-                onChange={(e) => setRateRupees(e.target.value)}
-                placeholder="350"
-                className="text-right tabular-nums"
+                id="svc-alias"
+                value={alias}
+                onChange={(e) => setAlias(e.target.value)}
+                placeholder="blood count hb hemogram"
                 disabled={submitting || isOffline}
               />
             </div>
-          </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="svc-name">Name</Label>
-            <Input
-              id="svc-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Complete Blood Count (CBC)"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="svc-dept">Department</Label>
-              <Select
-                value={department}
-                onValueChange={(value) =>
-                  setDepartment(value as ServiceDepartmentValue)
+            <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground">
+              <Checkbox
+                checked={requiresReport}
+                onCheckedChange={(checked) =>
+                  setRequiresReport(checked === true)
                 }
                 disabled={submitting || isOffline}
-              >
-                <SelectTrigger id="svc-dept">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SERVICE_DEPARTMENTS.map((dept) => (
-                    <SelectItem key={dept} value={dept}>
-                      {DEPARTMENT_LABELS[dept]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="svc-sample">Sample type</Label>
-              <Input
-                id="svc-sample"
-                value={sampleType}
-                onChange={(e) => setSampleType(e.target.value)}
-                placeholder="EDTA Blood"
-                disabled={submitting || isOffline}
               />
-            </div>
-          </div>
+              Requires lab / radiology report
+            </label>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="svc-alias">Search keywords</Label>
-            <Input
-              id="svc-alias"
-              value={alias}
-              onChange={(e) => setAlias(e.target.value)}
-              placeholder="blood count hb hemogram"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <label className="inline-flex items-center gap-2 text-[14px] text-[#1C1917] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={requiresReport}
-              onChange={(e) => setRequiresReport(e.target.checked)}
-              disabled={submitting || isOffline}
-              className="size-4 accent-[#1F5C58]"
-            />
-            Requires lab / radiology report
-          </label>
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {error}
-            </div>
-          )}
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
 
           <DialogFooter>
             <Button
@@ -633,95 +677,96 @@ function PackageDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="grid grid-cols-2 gap-3">
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={handleSubmit}
+          noValidate
+        >
+          <DialogBody className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="pkg-code">Code</Label>
+                <Input
+                  id="pkg-code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="e.g. PKG-FEVER"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="pkg-rate">Bundle rate (₹)</Label>
+                <Input
+                  id="pkg-rate"
+                  type="text"
+                  inputMode="decimal"
+                  value={rateRupees}
+                  onChange={(e) => setRateRupees(e.target.value)}
+                  placeholder="1100"
+                  className="text-right tabular-nums"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
-              <Label htmlFor="pkg-code">Code</Label>
+              <Label htmlFor="pkg-name">Name</Label>
               <Input
-                id="pkg-code"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="e.g. PKG-FEVER"
+                id="pkg-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Fever Screening Profile"
                 disabled={submitting || isOffline}
               />
             </div>
+
             <div className="space-y-1.5">
-              <Label htmlFor="pkg-rate">Bundle rate (₹)</Label>
+              <Label htmlFor="pkg-alias">Search keywords</Label>
               <Input
-                id="pkg-rate"
-                type="text"
-                inputMode="decimal"
-                value={rateRupees}
-                onChange={(e) => setRateRupees(e.target.value)}
-                placeholder="1100"
-                className="text-right tabular-nums"
+                id="pkg-alias"
+                value={alias}
+                onChange={(e) => setAlias(e.target.value)}
+                placeholder="fever profile package"
                 disabled={submitting || isOffline}
               />
             </div>
-          </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="pkg-name">Name</Label>
-            <Input
-              id="pkg-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Fever Screening Profile"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="pkg-alias">Search keywords</Label>
-            <Input
-              id="pkg-alias"
-              value={alias}
-              onChange={(e) => setAlias(e.target.value)}
-              placeholder="fever profile package"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Included services ({selectedIds.length})</Label>
-            <div className="max-h-44 overflow-y-auto rounded-[6px] border border-[#E8E5DF] divide-y divide-[#E8E5DF]">
-              {(activeServices ?? []).length === 0 ? (
-                <p className="px-3 py-2 text-[14px] text-[#6B655E]">
-                  No active services available.
-                </p>
-              ) : (
-                (activeServices ?? []).map((svc) => (
-                  <label
-                    key={svc._id}
-                    className="flex items-center justify-between gap-3 px-3 py-2 text-[14px] hover:bg-[#F5F3EF] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(svc._id)}
-                        onChange={() => toggleServiceId(svc._id)}
-                        disabled={submitting || isOffline}
-                        className="size-4 accent-[#1F5C58]"
-                      />
-                      <span>{svc.name}</span>
-                    </span>
-                    <span className="text-[12px] tabular-nums text-[#6B655E]">
-                      {svc.code}
-                    </span>
-                  </label>
-                ))
-              )}
+            <div className="space-y-1.5">
+              <Label>Included services ({selectedIds.length})</Label>
+              <div className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border">
+                {(activeServices ?? []).length === 0 ? (
+                  <p className="px-3 py-2 text-sm text-muted-foreground">
+                    No active services available.
+                  </p>
+                ) : (
+                  (activeServices ?? []).map((svc) => (
+                    <label
+                      key={svc._id}
+                      className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm hover:bg-hover"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Checkbox
+                          checked={selectedIds.includes(svc._id)}
+                          onCheckedChange={() => toggleServiceId(svc._id)}
+                          disabled={submitting || isOffline}
+                        />
+                        <span>{svc.name}</span>
+                      </span>
+                      <span className="opd-mono text-xs text-muted-foreground">
+                        {svc.code}
+                      </span>
+                    </label>
+                  ))
+                )}
+              </div>
             </div>
-          </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {error}
-            </div>
-          )}
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
 
           <DialogFooter>
             <Button

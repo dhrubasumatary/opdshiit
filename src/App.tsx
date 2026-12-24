@@ -14,8 +14,8 @@ import { WorklistPage } from "./pages/WorklistPage";
 
 function FullPageStatus({ message }: { message: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F8F7F4] p-6">
-      <p className="text-[14px] text-[#6B655E]">{message}</p>
+    <div className="flex min-h-dvh items-center justify-center bg-background p-6">
+      <p className="text-sm text-muted-foreground">{message}</p>
     </div>
   );
 }
@@ -51,18 +51,20 @@ function ProtectedRoute({
   if (!allowed) {
     return (
       <AppShell user={user}>
-        <div className="mx-auto max-w-[520px] px-8 py-14">
-          <div className="space-y-4 rounded-[8px] border border-[#E8E5DF] bg-[#FCFBFA] p-6">
+        <div className="mx-auto max-w-lg px-6 py-14">
+          <div className="space-y-4 rounded-lg border border-border bg-ledger p-6">
             <div className="space-y-1">
-              <h1 className="text-[20px] leading-[28px] font-semibold text-[#1C1917]">
+              <h1 className="text-xl font-semibold text-foreground">
                 Access restricted
               </h1>
-              <p className="text-[14px] text-[#6B655E]">
+              <p className="text-sm text-muted-foreground">
                 Your role ({user.role}) cannot open this screen.
               </p>
             </div>
             <Button asChild>
-              <Link to={getHomeRouteForRole(user.role)}>Go to your workspace</Link>
+              <Link to={getHomeRouteForRole(user.role)}>
+                Go to your workspace
+              </Link>
             </Button>
           </div>
         </div>

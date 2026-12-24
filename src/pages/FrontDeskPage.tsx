@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import {
-  Minus,
-  Plus,
-  Search,
-  UserPlus,
-  X,
-} from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import {
@@ -15,20 +9,34 @@ import {
   formatPatientAgeLabel,
   normalizeIndianMobile,
   paiseToRupeesInput,
-  parseCompactAge,
-  PAYMENT_MODE_LABELS,
-  PAYMENT_MODES,
   rupeesInputToPaise,
-  type PatientGenderValue,
   type PaymentModeValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { BillReceiptPrint } from "../components/BillReceiptPrint";
 import { CollectDueDialog } from "../components/CollectDueDialog";
+import { BillLedgerPane } from "../components/front-desk/BillLedgerPane";
+import { PatientFinder } from "../components/front-desk/PatientFinder";
+import { PatientFormView } from "../components/front-desk/PatientFormView";
+import { RecentBillsSection } from "../components/front-desk/RecentBillsSection";
+import {
+  displayFullName,
+  TOP_SIX_CODES,
+  type CatalogOption,
+  type DraftBillLine,
+} from "../components/front-desk/types";
 import { useIsOffline } from "../components/OfflineBanner";
+import { PatientStrip } from "../components/PatientStrip";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../components/ui/collapsible";
+import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -36,67 +44,29 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import { Kbd } from "../components/ui/kbd";
 import { Label } from "../components/ui/label";
-import { SegmentedControl } from "../components/ui/segmented-control";
-import { Keycap, RupeeDisplay, StatusDot } from "../components/ui/status-dot";
-import { formatIstDateTime, formatPaise } from "../lib/format";
+import { StatusDot } from "../components/ui/status-dot";
+import { formatPaise } from "../lib/format";
 import { createIdempotencyKey } from "../lib/idempotency";
 import { cn } from "../lib/utils";
 
 type ViewMode = "desk" | "register" | "edit";
-
-type DraftBillLine = {
-  key: string;
-  kind: "service" | "package";
-  serviceId?: Id<"services">;
-  packageId?: Id<"packages">;
-  code: string;
-  name: string;
-  unitPricePaise: number;
-  quantity: number;
-};
-
-type CatalogOption = {
-  key: string;
-  kind: "service" | "package";
-  serviceId?: Id<"services">;
-  packageId?: Id<"packages">;
-  code: string;
-  name: string;
-  subtitle: string;
-  pricePaise: number;
-  searchBlob: string;
-};
-
-const TOP_SIX_CODES = ["CBC", "RBS", "LFT", "KFT", "THYROID", "USG-ABD"] as const;
-
-function displayFullName(patient: Doc<"patients">): string {
-  return patient.title ? `${patient.title} ${patient.fullName}` : patient.fullName;
-}
-
-function initialsFor(name: string): string {
-  const parts = name
-    .replace(/^(Mr\.|Mrs\.|Ms\.|Dr\.)\s+/i, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "PT";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 export function FrontDeskPage() {
   const isOffline = useIsOffline();
   const [view, setView] = useState<ViewMode>("desk");
   const [searchTerm, setSearchTerm] = useState("");
   const [highlightIndex, setHighlightIndex] = useState(0);
-  const [selectedPatientId, setSelectedPatientId] = useState<Id<"patients"> | null>(
-    null
+  const [selectedPatientId, setSelectedPatientId] =
+    useState<Id<"patients"> | null>(null);
+  const [feedback, setFeedback] = useState<{
+    text: string;
+    nonce: number;
+  } | null>(null);
+  const [registerKey, setRegisterKey] = useState<string>(() =>
+    createIdempotencyKey()
   );
-  const [feedback, setFeedback] = useState<{ text: string; nonce: number } | null>(
-    null
-  );
-  const [registerKey, setRegisterKey] = useState<string>(() => createIdempotencyKey());
   const patientSearchRef = useRef<HTMLInputElement>(null);
 
   const selectedPatient = useQuery(
@@ -183,63 +153,69 @@ export function FrontDeskPage() {
 
   if (view === "register") {
     return (
-      <div className="px-6 py-8">
-        <PatientFormView
-          mode="register"
-          initialPatient={null}
-          initialMobileHint={
-            /^\d{10}$/.test(normalizeIndianMobile(searchTerm))
-              ? normalizeIndianMobile(searchTerm)
-              : ""
-          }
-          idempotencyKey={registerKey}
-          isOffline={isOffline}
-          onCancel={() => {
-            setView("desk");
-            window.setTimeout(() => patientSearchRef.current?.focus(), 0);
-          }}
-          onOpenExisting={(patientId) => openPatient(patientId)}
-          onSaved={(patientId, message) => openPatient(patientId, message)}
-        />
-      </div>
+      <PatientFormView
+        mode="register"
+        initialPatient={null}
+        initialMobileHint={
+          /^\d{10}$/.test(normalizeIndianMobile(searchTerm))
+            ? normalizeIndianMobile(searchTerm)
+            : ""
+        }
+        idempotencyKey={registerKey}
+        isOffline={isOffline}
+        onCancel={() => {
+          setView("desk");
+          window.setTimeout(() => patientSearchRef.current?.focus(), 0);
+        }}
+        onOpenExisting={(patientId) => openPatient(patientId)}
+        onSaved={(patientId, message) => openPatient(patientId, message)}
+      />
     );
   }
 
   if (view === "edit" && selectedPatient) {
     return (
-      <div className="px-6 py-8">
-        <PatientFormView
-          mode="edit"
-          initialPatient={selectedPatient}
-          initialMobileHint=""
-          idempotencyKey=""
-          isOffline={isOffline}
-          onCancel={() => {
-            setFeedback(null);
-            setView("desk");
-          }}
-          onOpenExisting={(patientId) => openPatient(patientId)}
-          onSaved={(patientId, message) => openPatient(patientId, message)}
-        />
-      </div>
+      <PatientFormView
+        mode="edit"
+        initialPatient={selectedPatient}
+        initialMobileHint=""
+        idempotencyKey=""
+        isOffline={isOffline}
+        onCancel={() => {
+          setFeedback(null);
+          setView("desk");
+        }}
+        onOpenExisting={(patientId) => openPatient(patientId)}
+        onSaved={(patientId, message) => openPatient(patientId, message)}
+      />
+    );
+  }
+
+  if (!selectedPatientId || !selectedPatient) {
+    return (
+      <PatientFinder
+        searchTerm={searchTerm}
+        setSearchTerm={setSearchTerm}
+        patientSearchRef={patientSearchRef}
+        displayedPatients={displayedList}
+        isSearchingPatients={isSearching}
+        patientsLoading={listLoading}
+        recentStatus={recentStatus}
+        onLoadMoreRecent={() => loadMoreRecent(12)}
+        highlightIndex={highlightIndex}
+        setHighlightIndex={setHighlightIndex}
+        isOffline={isOffline}
+        onOpenPatient={openPatient}
+        onStartRegister={startRegister}
+      />
     );
   }
 
   return (
     <FrontDeskPosWorkspace
-      patient={selectedPatientId ? selectedPatient : null}
+      patient={selectedPatient}
       isOffline={isOffline}
       feedback={feedback}
-      searchTerm={searchTerm}
-      setSearchTerm={setSearchTerm}
-      patientSearchRef={patientSearchRef}
-      displayedPatients={displayedList}
-      isSearchingPatients={isSearching}
-      patientsLoading={listLoading}
-      recentStatus={recentStatus}
-      onLoadMoreRecent={() => loadMoreRecent(12)}
-      highlightIndex={highlightIndex}
-      setHighlightIndex={setHighlightIndex}
       onOpenPatient={openPatient}
       onStartRegister={startRegister}
       onChangePatient={changePatient}
@@ -256,35 +232,15 @@ function FrontDeskPosWorkspace({
   patient,
   isOffline,
   feedback,
-  searchTerm,
-  setSearchTerm,
-  patientSearchRef,
-  displayedPatients,
-  isSearchingPatients,
-  patientsLoading,
-  recentStatus,
-  onLoadMoreRecent,
-  highlightIndex,
-  setHighlightIndex,
   onOpenPatient,
   onStartRegister,
   onChangePatient,
   onEditPatient,
   onFeedback,
 }: {
-  patient: Doc<"patients"> | null | undefined;
+  patient: Doc<"patients">;
   isOffline: boolean;
   feedback: { text: string; nonce: number } | null;
-  searchTerm: string;
-  setSearchTerm: (term: string) => void;
-  patientSearchRef: React.RefObject<HTMLInputElement | null>;
-  displayedPatients: Doc<"patients">[];
-  isSearchingPatients: boolean;
-  patientsLoading: boolean;
-  recentStatus: string;
-  onLoadMoreRecent: () => void;
-  highlightIndex: number;
-  setHighlightIndex: (updater: (i: number) => number) => void;
   onOpenPatient: (id: Id<"patients">, message?: string) => void;
   onStartRegister: () => void;
   onChangePatient: () => void;
@@ -296,10 +252,9 @@ function FrontDeskPosWorkspace({
   const createBill = useMutation(api.bills.create);
   const cancelBill = useMutation(api.bills.cancel);
 
-  const familyMembers = useQuery(
-    api.patients.findByMobile,
-    patient ? { mobile: patient.mobile } : "skip"
-  );
+  const familyMembers = useQuery(api.patients.findByMobile, {
+    mobile: patient.mobile,
+  });
 
   const {
     results: recentBills,
@@ -307,7 +262,7 @@ function FrontDeskPosWorkspace({
     loadMore: loadMoreBills,
   } = usePaginatedQuery(
     api.bills.listByPatient,
-    patient ? { patientId: patient._id } : "skip",
+    { patientId: patient._id },
     { initialNumItems: 10 }
   );
 
@@ -332,9 +287,9 @@ function FrontDeskPosWorkspace({
   const [receivedEdited, setReceivedEdited] = useState(false);
 
   const [hideDiscountOnPrint, setHideDiscountOnPrint] = useState(false);
-  const [packagePrintMode, setPackagePrintMode] = useState<"summary" | "itemized">(
-    "summary"
-  );
+  const [packagePrintMode, setPackagePrintMode] = useState<
+    "summary" | "itemized"
+  >("summary");
 
   const [showAllBills, setShowAllBills] = useState(false);
   const [familyOpen, setFamilyOpen] = useState(false);
@@ -365,7 +320,6 @@ function FrontDeskPosWorkspace({
     printBillId ? { billId: printBillId } : "skip"
   );
 
-  // Reset bill draft whenever switching patient.
   useEffect(() => {
     setLines([]);
     setServiceQuery("");
@@ -387,12 +341,9 @@ function FrontDeskPosWorkspace({
     setError(null);
     setLastSavedBill(null);
     setBillKey(createIdempotencyKey());
-    if (patient) {
-      window.setTimeout(() => serviceSearchRef.current?.focus(), 0);
-    }
-  }, [patient?._id]);
+    window.setTimeout(() => serviceSearchRef.current?.focus(), 0);
+  }, [patient._id]);
 
-  // "/" focuses test/package search when outside inputs.
   useEffect(() => {
     function handleSlash(event: KeyboardEvent) {
       if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) {
@@ -449,9 +400,7 @@ function FrontDeskPosWorkspace({
   const topSixServices = useMemo<CatalogOption[]>(() => {
     const byCode = new Map<string, CatalogOption>();
     for (const opt of catalogOptions) {
-      if (opt.kind === "service") {
-        byCode.set(opt.code, opt);
-      }
+      if (opt.kind === "service") byCode.set(opt.code, opt);
     }
     return TOP_SIX_CODES.map((code) => byCode.get(code)).filter(
       (opt): opt is CatalogOption => opt !== undefined
@@ -504,7 +453,9 @@ function FrontDeskPosWorkspace({
       const existing = prev.find((l) => l.key === option.key);
       if (existing) {
         return prev.map((l) =>
-          l.key === option.key ? { ...l, quantity: Math.min(999, l.quantity + 1) } : l
+          l.key === option.key
+            ? { ...l, quantity: Math.min(999, l.quantity + 1) }
+            : l
         );
       }
       return [
@@ -533,12 +484,14 @@ function FrontDeskPosWorkspace({
     }
     const clamped = Math.min(999, nextQty);
     setLines((prev) =>
-      prev.map((item) => (item.key === key ? { ...item, quantity: clamped } : item))
+      prev.map((item) =>
+        item.key === key ? { ...item, quantity: clamped } : item
+      )
     );
   }
 
   async function handleSaveAndPrint() {
-    if (!patient || submitting) return;
+    if (submitting) return;
     setError(null);
 
     if (isOffline) {
@@ -636,17 +589,14 @@ function FrontDeskPosWorkspace({
     }
   }
 
-  // Bind Ctrl+Enter once via ref so typing never re-registers the listener.
   const shortcutStateRef = useRef({
     handleSaveAndPrint,
-    hasPatient: Boolean(patient),
     printModalOpen,
     cancelTarget,
     collectDueTarget,
   });
   shortcutStateRef.current = {
     handleSaveAndPrint,
-    hasPatient: Boolean(patient),
     printModalOpen,
     cancelTarget,
     collectDueTarget,
@@ -658,7 +608,6 @@ function FrontDeskPosWorkspace({
       if (
         (event.ctrlKey || event.metaKey) &&
         event.key === "Enter" &&
-        state.hasPatient &&
         !state.printModalOpen &&
         state.cancelTarget === null &&
         state.collectDueTarget === null
@@ -707,892 +656,360 @@ function FrontDeskPosWorkspace({
   }
 
   const qtyByKey = new Map(lines.map((l) => [l.key, l.quantity]));
-  const otherFamily = patient
-    ? (familyMembers ?? []).filter((m) => m._id !== patient._id)
-    : [];
+  const otherFamily = (familyMembers ?? []).filter(
+    (m) => m._id !== patient._id
+  );
   const catalogLoading =
     activeServices === undefined || activePackages === undefined;
-  const visibleBills = showAllBills ? recentBills : recentBills.slice(0, 3);
 
-  // When no patient is selected, render a calm single-column finder (no empty right ledger).
-  if (!patient) {
-    return (
-      <div className="h-full overflow-y-auto bg-white">
-        <div className="mx-auto w-full max-w-[780px] space-y-6 px-6 py-10">
-          <div className="space-y-1">
-            <h1 className="text-[20px] leading-7 font-semibold text-[#1C1917]">
-              Front desk
-            </h1>
-            <p className="text-[13px] text-[#6B655E]">
-              Find an existing patient by mobile, name, or UHID — or register a new one.
-            </p>
-          </div>
+  return (
+    <div className="grid grid-cols-1 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_380px] lg:overflow-hidden">
+      <div className="flex min-w-0 flex-col bg-card lg:min-h-0 lg:overflow-hidden">
+        <PatientStrip
+          patient={{
+            name: displayFullName(patient),
+            ageLabel: formatPatientAgeLabel(patient),
+            sex: formatGenderShort(patient.gender),
+            uhid: patient.uhid,
+            mobile: patient.mobile,
+            duesPaise: patient.duesPaise,
+          }}
+          onDueClick={isOffline ? undefined : openDirectDueCollection}
+          actions={
+            <>
+              <Button variant="ghost" size="sm" onClick={onEditPatient}>
+                Edit
+              </Button>
+              <Button variant="ghost" size="sm" onClick={onChangePatient}>
+                Change
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onStartRegister}
+                disabled={isOffline}
+              >
+                <Plus className="size-3.5" strokeWidth={1.6} />
+                New
+              </Button>
+            </>
+          }
+        />
 
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <div className="relative flex-1">
+        <div className="space-y-6 px-6 py-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          {feedback && (
+            <Alert key={feedback.nonce} variant="success" className="opd-feedback-wash">
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2">
+                  <StatusDot tone="ok" label="" dotOnly />
+                  {feedback.text}
+                </span>
+                {lastSavedBill && (
+                  <span className="flex items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      onClick={() => {
+                        setPrintBillId(lastSavedBill.billId);
+                        setPrintModalOpen(true);
+                      }}
+                    >
+                      Print receipt
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={onChangePatient}
+                    >
+                      Next patient
+                    </Button>
+                  </span>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* Floating overlay search so typing never pushes Most used / Packages down */}
+          <section className="relative">
+            <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#6B655E]"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
                 strokeWidth={1.6}
               />
               <Input
-                ref={patientSearchRef}
+                ref={serviceSearchRef}
                 type="text"
-                autoFocus
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                value={serviceQuery}
+                onChange={(e) => setServiceQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  if (displayedPatients.length === 0) return;
-                  if (e.key === "ArrowDown") {
+                  if (e.key === "Escape") {
+                    setServiceQuery("");
+                  } else if (e.key === "ArrowDown" && serviceMatches.length > 0) {
                     e.preventDefault();
-                    setHighlightIndex((i) =>
-                      Math.min(displayedPatients.length - 1, i + 1)
+                    setServiceHighlight((i) =>
+                      Math.min(serviceMatches.length - 1, i + 1)
                     );
-                  } else if (e.key === "ArrowUp") {
+                  } else if (e.key === "ArrowUp" && serviceMatches.length > 0) {
                     e.preventDefault();
-                    setHighlightIndex((i) => Math.max(0, i - 1));
+                    setServiceHighlight((i) => Math.max(0, i - 1));
                   } else if (
                     e.key === "Enter" &&
-                    displayedPatients[highlightIndex]
+                    serviceMatches[serviceHighlight]
                   ) {
                     e.preventDefault();
-                    onOpenPatient(displayedPatients[highlightIndex]._id);
+                    addCatalogItem(serviceMatches[serviceHighlight]);
                   }
                 }}
-                placeholder="Find patient by mobile, name, or UHID"
-                aria-label="Search patient by mobile, name, or UHID"
-                className="h-[42px] pl-9"
+                placeholder={
+                  catalogLoading
+                    ? "Loading tests and packages..."
+                    : "Search test or package (sugar, thyroid, cbc…)"
+                }
+                aria-label="Search test or package"
+                disabled={isOffline || submitting}
+                className="h-10 pr-12 pl-9"
               />
-            </div>
-            <Button
-              size="lg"
-              onClick={onStartRegister}
-              disabled={isOffline}
-            >
-              <UserPlus className="size-4" strokeWidth={1.6} />
-              New patient
-            </Button>
-          </div>
-
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[13px] font-medium text-[#57534E]">
-                {isSearchingPatients ? "Search results" : "Recent patients"}
-              </h2>
-              {displayedPatients.length > 0 && (
-                <span className="text-[12px] text-[#6B655E]">
-                  Click or press Enter to open
-                </span>
-              )}
+              <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">
+                <Kbd>/</Kbd>
+              </span>
             </div>
 
-            <div className="divide-y divide-[#E8E5DF] border-y border-[#E8E5DF]">
-              {patientsLoading ? (
-                <div className="space-y-3 py-4" aria-busy="true">
-                  <div className="opd-skel h-7 w-full" />
-                  <div className="opd-skel h-7 w-full" />
-                  <div className="opd-skel h-7 w-full" />
-                </div>
-              ) : displayedPatients.length === 0 ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 py-8 text-[14px] text-[#6B655E]">
-                  <span>
-                    {isSearchingPatients
-                      ? `No matching patients for "${searchTerm.trim()}".`
-                      : "No patients registered yet."}
-                  </span>
-                  <Button
-                    variant="link"
-                    disabled={isOffline}
-                    onClick={onStartRegister}
-                  >
-                    Register new patient
-                  </Button>
-                </div>
-              ) : (
-                displayedPatients.map((pt, index) => (
-                  <button
-                    key={pt._id}
-                    type="button"
-                    onClick={() => onOpenPatient(pt._id)}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-4 px-3 py-3 text-left transition-colors duration-[120ms] cursor-pointer",
-                      index === highlightIndex
-                        ? "bg-[#EDF4F3]"
-                        : "bg-white hover:bg-[#F5F3EF]"
-                    )}
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#F2F0EC] text-[11px] font-semibold text-[#57534E]">
-                        {initialsFor(displayFullName(pt))}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="truncate text-[14px] font-medium text-[#1C1917]">
-                          {displayFullName(pt)}
-                        </div>
-                        <div className="tabular-nums text-[12px] text-[#6B655E]">
-                          {formatPatientAgeLabel(pt)} ·{" "}
-                          {formatGenderShort(pt.gender)} · {pt.mobile}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-3 text-[12px]">
-                      <span className="opd-mono text-[11px] text-[#57534E] whitespace-nowrap">
-                        {pt.uhid}
-                      </span>
-                      {pt.duesPaise > 0 && (
-                        <span className="inline-flex items-center gap-1 font-medium tabular-nums text-[#7C4A03] whitespace-nowrap">
-                          <span className="size-[6px] rounded-full bg-[#7C4A03]" />
-                          Due {formatPaise(pt.duesPaise)}
-                        </span>
+            {serviceQuery.trim().length > 0 && !catalogLoading && (
+              <div className="absolute right-0 left-0 z-30 mt-1.5 max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-popover shadow-lg">
+                {serviceMatches.length === 0 ? (
+                  <div className="px-4 py-3 text-sm text-muted-foreground">
+                    {catalogOptions.length === 0
+                      ? "No active services yet. Ask an admin to add services."
+                      : `No match for "${serviceQuery.trim()}".`}
+                  </div>
+                ) : (
+                  serviceMatches.map((opt, idx) => (
+                    <Button
+                      key={opt.key}
+                      type="button"
+                      variant="ghost"
+                      onClick={() => addCatalogItem(opt)}
+                      className={cn(
+                        "flex h-auto w-full items-center justify-between gap-4 rounded-none px-4 py-2.5 text-left font-normal",
+                        idx === serviceHighlight && "bg-accent hover:bg-accent"
                       )}
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-
-            {!isSearchingPatients && recentStatus === "CanLoadMore" && (
-              <div className="pt-2">
-                <Button variant="outline" size="sm" onClick={onLoadMoreRecent}>
-                  Load more
-                </Button>
+                    >
+                      <div className="min-w-0">
+                        <span className="font-medium text-foreground">
+                          {opt.name}
+                        </span>
+                        <span className="opd-mono ml-2 text-xs text-muted-foreground">
+                          {opt.code}
+                        </span>
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {opt.subtitle}
+                        </span>
+                      </div>
+                      <span className="shrink-0 font-medium text-foreground tabular-nums">
+                        {formatPaise(opt.pricePaise)}
+                      </span>
+                    </Button>
+                  ))
+                )}
               </div>
             )}
           </section>
-        </div>
-      </div>
-    );
-  }
 
-  return (
-    <div className="grid h-full min-h-0 overflow-y-auto grid-cols-1 lg:overflow-hidden lg:grid-cols-[minmax(0,1fr)_380px]">
-      {/* Left Workspace Pane (independently scrollable on desktop) */}
-      <div className="flex min-h-0 min-w-0 flex-col bg-white lg:overflow-hidden">
-        {/* Top 64px Patient Bar */}
-        <div className="flex min-h-[64px] shrink-0 items-center justify-between gap-3 border-b border-[#E8E5DF] bg-white px-6 py-2.5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#EDF4F3] text-[12px] font-semibold text-[#1F5C58]">
-              {initialsFor(displayFullName(patient))}
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate text-[15px] leading-5 font-semibold text-[#1C1917]">
-                  {displayFullName(patient)}
-                </span>
-                {patient.duesPaise > 0 && (
-                  <button
-                    type="button"
-                    disabled={isOffline}
-                    onClick={openDirectDueCollection}
-                    className="inline-flex items-center gap-1.5 rounded-[5px] border border-[#EAD6B4] bg-[#FAF3E6] px-2 py-0.5 tabular-nums text-[12px] font-medium text-[#7C4A03] transition-colors duration-[130ms] hover:bg-[#F3E7CF] cursor-pointer disabled:opacity-50"
-                  >
-                    <span className="size-[6px] rounded-full bg-[#7C4A03]" />
-                    Due {formatPaise(patient.duesPaise)}
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 text-[12px] leading-4 text-[#57534E]">
-                <span className="tabular-nums">
-                  {formatPatientAgeLabel(patient)} ·{" "}
-                  {formatGenderShort(patient.gender)}
-                </span>
-                <span className="text-[#CFCBC3]">·</span>
-                <span className="opd-mono text-[11px] whitespace-nowrap">
-                  {patient.uhid}
-                </span>
-                <span className="text-[#CFCBC3]">·</span>
-                <span className="tabular-nums whitespace-nowrap">
-                  {patient.mobile}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button variant="ghost" size="sm" onClick={onEditPatient}>
-              Edit
-            </Button>
-            <Button variant="ghost" size="sm" onClick={onChangePatient}>
-              Change
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onStartRegister}
-              disabled={isOffline}
-            >
-              <Plus className="size-3.5" strokeWidth={1.6} />
-              New
-            </Button>
-          </div>
-        </div>
-
-        {/* Left Main Content */}
-        <div className="min-h-0 flex-1 space-y-6 px-6 py-5 lg:overflow-y-auto">
-          {feedback && (
-            <div
-              key={feedback.nonce}
-              role="status"
-              className="opd-feedback-wash flex flex-wrap items-center justify-between gap-3 rounded-[7px] border border-[#E8E5DF] bg-[#FAF9F6] px-4 py-2.5 text-[13px] text-[#1C1917]"
-            >
-              <span className="inline-flex items-center gap-2">
-                <span className="size-[6px] rounded-full bg-[#275A44]" />
-                {feedback.text}
-              </span>
-              {lastSavedBill && (
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrintBillId(lastSavedBill.billId);
-                      setPrintModalOpen(true);
-                    }}
-                    className="font-medium text-[#1F5C58] hover:underline cursor-pointer"
-                  >
-                    Print receipt
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onChangePatient}
-                    className="font-medium text-[#57534E] hover:text-[#1C1917] cursor-pointer"
-                  >
-                    Next patient
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          <section className="space-y-3">
-                <div className="relative">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#6B655E]"
-                    strokeWidth={1.6}
-                  />
-                  <Input
-                    ref={serviceSearchRef}
-                    type="text"
-                    value={serviceQuery}
-                    onChange={(e) => setServiceQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "ArrowDown" && serviceMatches.length > 0) {
-                        e.preventDefault();
-                        setServiceHighlight((i) =>
-                          Math.min(serviceMatches.length - 1, i + 1)
-                        );
-                      } else if (e.key === "ArrowUp" && serviceMatches.length > 0) {
-                        e.preventDefault();
-                        setServiceHighlight((i) => Math.max(0, i - 1));
-                      } else if (
-                        e.key === "Enter" &&
-                        serviceMatches[serviceHighlight]
-                      ) {
-                        e.preventDefault();
-                        addCatalogItem(serviceMatches[serviceHighlight]);
-                      }
-                    }}
-                    placeholder={
-                      catalogLoading
-                        ? "Loading tests and packages..."
-                        : "Search test or package (sugar, thyroid, cbc…)"
-                    }
-                    aria-label="Search test or package"
-                    disabled={isOffline || submitting}
-                    className="h-[40px] pl-9 pr-12"
-                  />
-                  <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">
-                    <Keycap className="h-[18px] text-[10px]">/</Keycap>
-                  </span>
-                </div>
-
-                {serviceQuery.trim().length > 0 && !catalogLoading && (
-                  <div className="overflow-hidden rounded-[8px] border border-[#E8E5DF] bg-white divide-y divide-[#E8E5DF]">
-                    {serviceMatches.length === 0 ? (
-                      <div className="px-4 py-3 text-[13px] text-[#6B655E]">
-                        {catalogOptions.length === 0
-                          ? "No active services yet. Ask an admin to add services."
-                          : `No match for "${serviceQuery.trim()}".`}
-                      </div>
-                    ) : (
-                      serviceMatches.map((opt, idx) => (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => addCatalogItem(opt)}
-                          className={cn(
-                            "flex w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-[13px] transition-colors duration-[120ms] cursor-pointer",
-                            idx === serviceHighlight
-                              ? "bg-[#EDF4F3]"
-                              : "bg-white hover:bg-[#F5F3EF]"
-                          )}
-                        >
-                          <div className="min-w-0">
-                            <span className="font-medium text-[#1C1917]">
-                              {opt.name}
-                            </span>
-                            <span className="opd-mono ml-2 text-[11px] text-[#6B655E]">
-                              {opt.code}
-                            </span>
-                            <span className="ml-2 text-[12px] text-[#6B655E]">
-                              {opt.subtitle}
-                            </span>
-                          </div>
-                          <span className="shrink-0 tabular-nums font-medium text-[#1C1917]">
+          {topSixServices.length > 0 && (
+            <section className="space-y-2.5">
+              <h2 className="text-sm font-medium text-secondary-foreground">
+                Most used
+              </h2>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {topSixServices.map((opt) => {
+                  const qty = qtyByKey.get(opt.key) ?? 0;
+                  const active = qty > 0;
+                  return (
+                    <Button
+                      key={opt.key}
+                      type="button"
+                      variant="outline"
+                      disabled={isOffline || submitting}
+                      onClick={() => addCatalogItem(opt)}
+                      className={cn(
+                        "flex h-14 flex-col items-stretch justify-between rounded-lg border-border px-3.5 py-2 text-left font-normal",
+                        active && "border-primary bg-accent hover:bg-accent"
+                      )}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="opd-mono text-xs font-medium text-foreground">
+                          {opt.code}
+                        </span>
+                        {active ? (
+                          <span className="opd-mono text-xs font-semibold text-primary">
+                            ×{qty}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-secondary-foreground tabular-nums">
                             {formatPaise(opt.pricePaise)}
                           </span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-              </section>
-
-              {/* Top-6 Most-Used 3x2 Quick-Pick Grid */}
-              {topSixServices.length > 0 && (
-                <section className="space-y-2.5">
-                  <h2 className="text-[13px] font-medium text-[#57534E]">
-                    Most used
-                  </h2>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                    {topSixServices.map((opt) => {
-                      const qty = qtyByKey.get(opt.key) ?? 0;
-                      const active = qty > 0;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          disabled={isOffline || submitting}
-                          onClick={() => addCatalogItem(opt)}
-                          className={cn(
-                            "flex h-[56px] flex-col justify-between rounded-[8px] border px-3.5 py-2 text-left transition-all duration-[130ms] ease-[cubic-bezier(0.2,0,0,1)] cursor-pointer disabled:opacity-50",
-                            active
-                              ? "border-[#1F5C58] bg-[#EDF4F3]"
-                              : "border-[#E8E5DF] bg-white hover:border-[#CFCBC3] hover:bg-[#F8F7F4]"
-                          )}
-                        >
-                          <div className="flex w-full items-center justify-between gap-2">
-                            <span className="opd-mono text-[12px] font-medium text-[#1C1917]">
-                              {opt.code}
-                            </span>
-                            {active ? (
-                              <span className="opd-mono text-[11px] font-medium text-[#1F5C58]">
-                                ×{qty}
-                              </span>
-                            ) : (
-                              <span className="tabular-nums text-[12px] text-[#57534E]">
-                                {formatPaise(opt.pricePaise)}
-                              </span>
-                            )}
-                          </div>
-                          <span className="truncate text-[12px] text-[#57534E]">
-                            {opt.name}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* Horizontal Package Chips */}
-              {packageOptions.length > 0 && (
-                <section className="space-y-2.5">
-                  <h2 className="text-[13px] font-medium text-[#57534E]">
-                    Packages
-                  </h2>
-                  <div className="flex flex-wrap gap-2">
-                    {packageOptions.map((pkg) => {
-                      const qty = qtyByKey.get(pkg.key) ?? 0;
-                      const active = qty > 0;
-                      return (
-                        <button
-                          key={pkg.key}
-                          type="button"
-                          disabled={isOffline || submitting}
-                          onClick={() => addCatalogItem(pkg)}
-                          className={cn(
-                            "inline-flex items-center gap-2 rounded-[999px] border px-3.5 py-1.5 text-[13px] transition-colors duration-[130ms] cursor-pointer disabled:opacity-50",
-                            active
-                              ? "border-[#1F5C58] bg-[#EDF4F3] font-medium text-[#1F5C58]"
-                              : "border-[#E8E5DF] bg-[#F8F7F4] text-[#1C1917] hover:border-[#CFCBC3] hover:bg-[#F2F0EC]"
-                          )}
-                        >
-                          <span>{pkg.name}</span>
-                          <span className="tabular-nums text-[12px] text-[#57534E]">
-                            {active ? `×${qty}` : formatPaise(pkg.pricePaise)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* Compact inline Recent Bills strip */}
-              <section className="space-y-2 border-t border-[#E8E5DF] pt-5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[13px] font-medium text-[#57534E] tabular-nums">
-                    Recent bills ({recentBills.length}
-                    {recentBillsStatus === "CanLoadMore" ? "+" : ""})
-                  </h2>
-                  {recentBills.length > 3 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllBills((v) => !v)}
-                      className="text-[12px] font-medium text-[#1F5C58] hover:underline cursor-pointer"
-                    >
-                      {showAllBills ? "Show fewer" : "View all"}
-                    </button>
-                  )}
-                </div>
-
-                {recentBillsStatus === "LoadingFirstPage" ? (
-                  <div className="opd-skel h-12 w-full" />
-                ) : recentBills.length === 0 ? (
-                  <p className="py-2 text-[13px] text-[#6B655E]">
-                    No previous bills for this patient.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#E8E5DF] border-y border-[#E8E5DF]">
-                    {visibleBills.map((bill) => (
-                      <div
-                        key={bill._id}
-                        className="flex items-center justify-between gap-4 py-2.5 text-[13px]"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                            <span className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
-                              {bill.billNo}
-                            </span>
-                            <span className="tabular-nums font-medium text-[#1C1917] whitespace-nowrap">
-                              {formatPaise(bill.netPaise)}
-                            </span>
-                            {bill.status === "cancelled" ? (
-                              <StatusDot tone="crit" label="Cancelled" />
-                            ) : bill.status === "partial" ? (
-                              <StatusDot
-                                tone="warn"
-                                label={`Due ${formatPaise(bill.duePaise)}`}
-                              />
-                            ) : (
-                              <StatusDot tone="ok" label="Paid" />
-                            )}
-                          </div>
-                          <div className="tabular-nums text-[12px] text-[#6B655E] whitespace-nowrap">
-                            {formatIstDateTime(bill.createdAt)}
-                            {bill.labNo ? ` · ${bill.labNo}` : ""}
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-3 text-[12px] whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPrintHideDiscOverride(undefined);
-                              setPrintBillId(bill._id);
-                              setPrintModalOpen(true);
-                            }}
-                            className="font-medium text-[#1F5C58] hover:underline cursor-pointer"
-                          >
-                            Print
-                          </button>
-                          {bill.status === "partial" && bill.duePaise > 0 && (
-                            <button
-                              type="button"
-                              disabled={isOffline}
-                              onClick={() => setCollectDueTarget(bill)}
-                              className="font-medium text-[#7C4A03] hover:underline cursor-pointer disabled:opacity-50"
-                            >
-                              Collect due
-                            </button>
-                          )}
-                          {bill.status !== "cancelled" && (
-                            <button
-                              type="button"
-                              disabled={isOffline}
-                              onClick={() => {
-                                setCancelTarget(bill);
-                                setCancelReason("");
-                                setCancelError(null);
-                              }}
-                              className="text-[#6B655E] hover:text-[#8E2420] cursor-pointer disabled:opacity-50"
-                            >
-                              Cancel
-                            </button>
-                          )}
-                        </div>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <span className="truncate text-xs text-secondary-foreground">
+                        {opt.name}
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
-                {showAllBills && recentBillsStatus === "CanLoadMore" && (
+          {packageOptions.length > 0 && (
+            <section className="space-y-2.5">
+              <h2 className="text-sm font-medium text-secondary-foreground">
+                Packages
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {packageOptions.map((pkg) => {
+                  const qty = qtyByKey.get(pkg.key) ?? 0;
+                  const active = qty > 0;
+                  return (
+                    <Button
+                      key={pkg.key}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isOffline || submitting}
+                      onClick={() => addCatalogItem(pkg)}
+                      className={cn(
+                        "rounded-full border-border bg-background",
+                        active &&
+                          "border-primary bg-accent text-primary hover:bg-accent hover:text-primary"
+                      )}
+                    >
+                      <span>{pkg.name}</span>
+                      <span className="text-xs text-secondary-foreground tabular-nums">
+                        {active ? `×${qty}` : formatPaise(pkg.pricePaise)}
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <RecentBillsSection
+            recentBills={recentBills}
+            recentBillsStatus={recentBillsStatus}
+            showAllBills={showAllBills}
+            setShowAllBills={setShowAllBills}
+            onLoadMoreBills={() => loadMoreBills(10)}
+            isOffline={isOffline}
+            onPrint={(billId) => {
+              setPrintHideDiscOverride(undefined);
+              setPrintBillId(billId);
+              setPrintModalOpen(true);
+            }}
+            onCollectDue={(bill) => setCollectDueTarget(bill)}
+            onRequestCancel={(bill) => {
+              setCancelTarget(bill);
+              setCancelReason("");
+              setCancelError(null);
+            }}
+          />
+
+          {otherFamily.length > 0 && (
+            <Collapsible
+              open={familyOpen}
+              onOpenChange={setFamilyOpen}
+              className="border-t border-border pt-4"
+            >
+              <CollapsibleTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="flex w-full justify-between px-0 hover:bg-transparent"
+                >
+                  <span className="text-sm font-medium text-secondary-foreground tabular-nums">
+                    Family on {patient.mobile} ({otherFamily.length})
+                  </span>
+                  <span className="text-xs font-medium text-primary">
+                    {familyOpen ? "Hide" : "Show"}
+                  </span>
+                </Button>
+              </CollapsibleTrigger>
+
+              <CollapsibleContent className="mt-2 divide-y divide-border border-y border-border">
+                {otherFamily.map((member) => (
                   <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => loadMoreBills(10)}
-                  >
-                    Load more bills
-                  </Button>
-                )}
-              </section>
-
-              {/* Shared-phone family switcher */}
-              {otherFamily.length > 0 && (
-                <section className="border-t border-[#E8E5DF] pt-4">
-                  <button
+                    key={member._id}
                     type="button"
-                    aria-expanded={familyOpen}
-                    onClick={() => setFamilyOpen((v) => !v)}
-                    className="flex w-full items-center justify-between text-[13px] font-medium text-[#57534E] hover:text-[#1C1917] cursor-pointer"
+                    variant="ghost"
+                    onClick={() => onOpenPatient(member._id)}
+                    className="flex h-auto w-full items-center justify-between gap-3 rounded-none px-2 py-2 text-left font-normal"
                   >
-                    <span className="tabular-nums">
-                      Family on {patient.mobile} ({otherFamily.length})
-                    </span>
-                    <span className="text-[#1F5C58]">
-                      {familyOpen ? "Hide" : "Show"}
-                    </span>
-                  </button>
-
-                  {familyOpen && (
-                    <div className="mt-2 divide-y divide-[#E8E5DF] border-y border-[#E8E5DF]">
-                      {otherFamily.map((member) => (
-                        <button
-                          key={member._id}
-                          type="button"
-                          onClick={() => onOpenPatient(member._id)}
-                          className="flex w-full items-center justify-between gap-3 py-2 text-left text-[13px] hover:bg-[#F5F3EF] cursor-pointer"
-                        >
-                          <div>
-                            <span className="font-medium text-[#1C1917]">
-                              {displayFullName(member)}
-                            </span>
-                            <span className="ml-2 text-[#6B655E]">
-                              {formatPatientAgeLabel(member)} ·{" "}
-                              {formatGenderShort(member.gender)}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <span className="opd-mono text-[11px] text-[#6B655E]">
-                              {member.uhid}
-                            </span>
-                            {member.duesPaise > 0 && (
-                              <span className="tabular-nums text-[12px] font-medium text-[#7C4A03]">
-                                Due {formatPaise(member.duesPaise)}
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      ))}
+                    <div>
+                      <span className="font-medium text-foreground">
+                        {displayFullName(member)}
+                      </span>
+                      <span className="ml-2 text-xs text-muted-foreground tabular-nums">
+                        {formatPatientAgeLabel(member)} ·{" "}
+                        {formatGenderShort(member.gender)}
+                      </span>
                     </div>
-                  )}
-                </section>
-              )}
+                    <div className="flex items-center gap-3">
+                      <span className="opd-mono text-xs text-muted-foreground">
+                        {member.uhid}
+                      </span>
+                      {member.duesPaise > 0 && (
+                        <StatusDot
+                          tone="warn"
+                          label={`Due ${formatPaise(member.duesPaise)}`}
+                        />
+                      )}
+                    </div>
+                  </Button>
+                ))}
+              </CollapsibleContent>
+            </Collapsible>
+          )}
         </div>
       </div>
 
-      {/* Right 380px Sticky Bill Ledger */}
-      <aside className="flex min-h-0 flex-col border-t border-[#E8E5DF] bg-[#FCFBFA] lg:overflow-hidden lg:border-t-0 lg:border-l">
-        <div className="flex h-[64px] shrink-0 items-center justify-between border-b border-[#E8E5DF] px-5">
-          <div>
-            <h2 className="text-[14px] font-semibold text-[#1C1917]">
-              Bill ledger
-            </h2>
-            <p className="text-[12px] text-[#6B655E] tabular-nums">
-              {lines.length} item{lines.length === 1 ? "" : "s"}
-            </p>
-          </div>
-          {lines.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setLines([])}
-              className="text-[12px] font-medium text-[#6B655E] hover:text-[#1C1917] cursor-pointer"
-            >
-              Clear
-            </button>
-          )}
-        </div>
-
-        {/* Itemized Lines */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          {!patient ? (
-            <p className="py-6 text-[13px] text-[#6B655E]">
-              Select or register a patient on the left to start a bill.
-            </p>
-          ) : lines.length === 0 ? (
-            <p className="py-6 text-[13px] text-[#6B655E]">
-              Click a quick-pick tile or search a test to add lines.
-            </p>
-          ) : (
-            <div className="divide-y divide-[#E8E5DF]">
-              {lines.map((line) => (
-                <div key={line.key} className="space-y-1.5 py-3 first:pt-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium text-[#1C1917]">
-                        {line.name}
-                      </div>
-                      <div className="opd-mono text-[11px] text-[#6B655E]">
-                        {line.code}
-                        {line.kind === "package" ? " · PKG" : ""}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${line.name}`}
-                      disabled={submitting || isOffline}
-                      onClick={() => setLineQuantity(line.key, 0)}
-                      className="rounded-[4px] p-0.5 text-[#6B655E] hover:bg-[#EAE7E1] hover:text-[#8E2420] cursor-pointer"
-                    >
-                      <X className="size-3.5" strokeWidth={1.6} />
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="inline-flex items-center rounded-[6px] border border-[#E8E5DF] bg-white">
-                      <button
-                        type="button"
-                        aria-label={`Decrease quantity for ${line.name}`}
-                        disabled={submitting || isOffline}
-                        onClick={() => setLineQuantity(line.key, line.quantity - 1)}
-                        className="flex h-6 w-6 items-center justify-center text-[#57534E] hover:bg-[#F2F0EC] cursor-pointer"
-                      >
-                        <Minus className="size-3" strokeWidth={1.6} />
-                      </button>
-                      <span className="w-7 text-center tabular-nums text-[12px] font-medium text-[#1C1917]">
-                        {line.quantity}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Increase quantity for ${line.name}`}
-                        disabled={submitting || isOffline}
-                        onClick={() => setLineQuantity(line.key, line.quantity + 1)}
-                        className="flex h-6 w-6 items-center justify-center text-[#57534E] hover:bg-[#F2F0EC] cursor-pointer"
-                      >
-                        <Plus className="size-3" strokeWidth={1.6} />
-                      </button>
-                    </div>
-                    <span className="tabular-nums text-[13px] font-medium text-[#1C1917]">
-                      {formatPaise(line.unitPricePaise * line.quantity)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Progressive Disclosure Controls */}
-          {patient && (
-            <div className="mt-4 space-y-3 border-t border-[#E8E5DF] pt-4">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px]">
-                <button
-                  type="button"
-                  onClick={() => setDiscountOpen((v) => !v)}
-                  className="font-medium text-[#1F5C58] hover:underline cursor-pointer"
-                >
-                  {discountOpen ? "− Hide discount" : "+ Add discount"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRemarksOpen((v) => !v)}
-                  className="font-medium text-[#1F5C58] hover:underline cursor-pointer"
-                >
-                  {remarksOpen ? "− Hide note" : "+ Note / home collection"}
-                </button>
-              </div>
-
-              {discountOpen && (
-                <div className="space-y-2.5 rounded-[7px] border border-[#E8E5DF] bg-white p-3">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <Label htmlFor="bill-discount">Discount (₹)</Label>
-                      <Input
-                        id="bill-discount"
-                        type="text"
-                        inputMode="decimal"
-                        value={discountInput}
-                        onChange={(e) => setDiscountInput(e.target.value)}
-                        placeholder="0"
-                        className="h-8 text-right tabular-nums text-[13px]"
-                        disabled={submitting || isOffline}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="bill-discount-cat">Category</Label>
-                      <Input
-                        id="bill-discount-cat"
-                        value={discountCategory}
-                        onChange={(e) => setDiscountCategory(e.target.value)}
-                        placeholder="Senior / Staff"
-                        className="h-8 text-[13px]"
-                        disabled={submitting || isOffline}
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="bill-discount-approver">Approver</Label>
-                    <Input
-                      id="bill-discount-approver"
-                      value={discountApprover}
-                      onChange={(e) => setDiscountApprover(e.target.value)}
-                      placeholder="Required if discounted"
-                      className="h-8 text-[13px]"
-                      disabled={submitting || isOffline}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {remarksOpen && (
-                <div className="space-y-2.5 rounded-[7px] border border-[#E8E5DF] bg-white p-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="bill-collector">Home collector</Label>
-                    <Input
-                      id="bill-collector"
-                      value={homeCollector}
-                      onChange={(e) => setHomeCollector(e.target.value)}
-                      className="h-8 text-[13px]"
-                      disabled={submitting || isOffline}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="bill-remarks">Remarks</Label>
-                    <Input
-                      id="bill-remarks"
-                      value={remarks}
-                      onChange={(e) => setRemarks(e.target.value)}
-                      className="h-8 text-[13px]"
-                      disabled={submitting || isOffline}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <label className="inline-flex items-center gap-2 text-[12px] text-[#57534E] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={hideDiscountOnPrint}
-                    onChange={(e) => setHideDiscountOnPrint(e.target.checked)}
-                    disabled={submitting || isOffline}
-                    className="size-3.5 accent-[#1F5C58]"
-                  />
-                  Hide discount on print
-                </label>
-
-                {lines.some((l) => l.kind === "package") && (
-                  <SegmentedControl
-                    ariaLabel="Package print mode"
-                    size="sm"
-                    value={packagePrintMode}
-                    onChange={setPackagePrintMode}
-                    disabled={submitting || isOffline}
-                    options={[
-                      { value: "summary", label: "Summary" },
-                      { value: "itemized", label: "Itemized" },
-                    ]}
-                  />
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Sticky Payment + Total Footer */}
-        <div className="shrink-0 space-y-3.5 border-t border-[#E8E5DF] bg-white px-5 py-4">
-          <div className="space-y-1.5">
-            <Label>Payment mode</Label>
-            <SegmentedControl
-              ariaLabel="Payment mode"
-              size="sm"
-              fullWidth
-              value={paymentMode}
-              onChange={setPaymentMode}
-              disabled={!patient || submitting || isOffline}
-              options={PAYMENT_MODES.map((mode) => ({
-                value: mode,
-                label: PAYMENT_MODE_LABELS[mode],
-              }))}
-            />
-          </div>
-
-          <div className="flex items-end gap-2">
-            <div className="flex-1 space-y-1">
-              <Label htmlFor="bill-received">Received (₹)</Label>
-              <Input
-                id="bill-received"
-                type="text"
-                inputMode="decimal"
-                value={receivedInput}
-                onChange={(e) => {
-                  setReceivedEdited(true);
-                  setReceivedInput(e.target.value);
-                }}
-                className="h-9 text-right tabular-nums"
-                disabled={!patient || submitting || isOffline}
-              />
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-9"
-              disabled={!patient || submitting || isOffline || netPaise === 0}
-              onClick={() => {
-                setReceivedEdited(false);
-                setReceivedInput(paiseToRupeesInput(netPaise));
-              }}
-            >
-              Full
-            </Button>
-          </div>
-
-          {paymentMode !== "cash" && (
-            <Input
-              id="bill-pay-ref"
-              value={paymentRef}
-              onChange={(e) => setPaymentRef(e.target.value)}
-              placeholder="UPI ref / transaction ID"
-              aria-label="Payment reference"
-              className="h-8 tabular-nums text-[13px]"
-              disabled={!patient || submitting || isOffline}
-            />
-          )}
-
-          <div className="flex items-end justify-between border-t border-[#E8E5DF] pt-3">
-            <div>
-              <div className="text-[12px] text-[#6B655E]">Net payable</div>
-              {duePaise > 0 && (
-                <div className="tabular-nums text-[12px] font-medium text-[#7C4A03]">
-                  Due {formatPaise(duePaise)}
-                </div>
-              )}
-            </div>
-            <RupeeDisplay paise={netPaise} size="lg" />
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {error}
-            </div>
-          )}
-
-          <Button
-            size="lg"
-            className="w-full justify-between px-4"
-            onClick={() => void handleSaveAndPrint()}
-            disabled={!patient || submitting || isOffline || lines.length === 0}
-          >
-            <span>{submitting ? "Saving..." : "Create bill & print"}</span>
-            <Keycap className="h-[20px] border-white/25 bg-white/10 text-[10px] text-white">
-              Ctrl+↵
-            </Keycap>
-          </Button>
-        </div>
-      </aside>
+      <BillLedgerPane
+        lines={lines}
+        setLines={setLines}
+        setLineQuantity={setLineQuantity}
+        discountOpen={discountOpen}
+        setDiscountOpen={setDiscountOpen}
+        discountInput={discountInput}
+        setDiscountInput={setDiscountInput}
+        discountCategory={discountCategory}
+        setDiscountCategory={setDiscountCategory}
+        discountApprover={discountApprover}
+        setDiscountApprover={setDiscountApprover}
+        remarksOpen={remarksOpen}
+        setRemarksOpen={setRemarksOpen}
+        remarks={remarks}
+        setRemarks={setRemarks}
+        homeCollector={homeCollector}
+        setHomeCollector={setHomeCollector}
+        hideDiscountOnPrint={hideDiscountOnPrint}
+        setHideDiscountOnPrint={setHideDiscountOnPrint}
+        packagePrintMode={packagePrintMode}
+        setPackagePrintMode={setPackagePrintMode}
+        paymentMode={paymentMode}
+        setPaymentMode={setPaymentMode}
+        paymentRef={paymentRef}
+        setPaymentRef={setPaymentRef}
+        receivedInput={receivedInput}
+        setReceivedInput={setReceivedInput}
+        setReceivedEdited={setReceivedEdited}
+        netPaise={netPaise}
+        duePaise={duePaise}
+        error={error}
+        submitting={submitting}
+        isOffline={isOffline}
+        onSaveAndPrint={() => void handleSaveAndPrint()}
+      />
 
       <BillReceiptPrint
         bill={billToPrint ?? null}
@@ -1627,32 +1044,32 @@ function FrontDeskPosWorkspace({
             <DialogDescription>
               {cancelTarget && (
                 <>
-                  {cancelTarget.billNo} ({formatPaise(cancelTarget.netPaise)}) will be
-                  marked cancelled and removed from dues. Bills are never deleted.
+                  {cancelTarget.billNo} ({formatPaise(cancelTarget.netPaise)})
+                  will be marked cancelled and removed from dues. Bills are
+                  never deleted.
                 </>
               )}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="cancel-bill-reason">Reason</Label>
-            <Input
-              id="cancel-bill-reason"
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="At least 5 characters"
-              disabled={cancelling}
-            />
-          </div>
-
-          {cancelError && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {cancelError}
+          <DialogBody className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="cancel-bill-reason">Reason</Label>
+              <Input
+                id="cancel-bill-reason"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="At least 5 characters"
+                disabled={cancelling}
+              />
             </div>
-          )}
+
+            {cancelError && (
+              <Alert variant="destructive">
+                <AlertDescription>{cancelError}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
 
           <DialogFooter>
             <Button
@@ -1672,445 +1089,6 @@ function FrontDeskPosWorkspace({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function PatientFormView({
-  mode,
-  initialPatient,
-  initialMobileHint,
-  idempotencyKey,
-  isOffline,
-  onCancel,
-  onOpenExisting,
-  onSaved,
-}: {
-  mode: "register" | "edit";
-  initialPatient: Doc<"patients"> | null;
-  initialMobileHint: string;
-  idempotencyKey: string;
-  isOffline: boolean;
-  onCancel: () => void;
-  onOpenExisting: (id: Id<"patients">) => void;
-  onSaved: (id: Id<"patients">, message: string) => void;
-}) {
-  const createPatient = useMutation(api.patients.create);
-  const updatePatient = useMutation(api.patients.update);
-
-  const [fullName, setFullName] = useState(initialPatient?.fullName ?? "");
-  const [mobile, setMobile] = useState(
-    initialPatient?.mobile ?? initialMobileHint
-  );
-  const [gender, setGender] = useState<PatientGenderValue>(
-    initialPatient?.gender ?? "male"
-  );
-  const [ageInput, setAgeInput] = useState(
-    initialPatient ? formatPatientAgeLabel(initialPatient) : ""
-  );
-
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [title, setTitle] = useState(initialPatient?.title ?? "");
-  const [secondMobile, setSecondMobile] = useState(
-    initialPatient?.secondMobile ?? ""
-  );
-  const [dob, setDob] = useState(initialPatient?.dob ?? "");
-  const [ageMonths, setAgeMonths] = useState(
-    initialPatient?.ageMonths !== undefined ? String(initialPatient.ageMonths) : ""
-  );
-  const [ageDays, setAgeDays] = useState(
-    initialPatient?.ageDays !== undefined ? String(initialPatient.ageDays) : ""
-  );
-  const [category, setCategory] = useState(initialPatient?.category ?? "GENERAL");
-  const [doctor, setDoctor] = useState(initialPatient?.doctor ?? "");
-  const [referredBy, setReferredBy] = useState(
-    initialPatient?.referredBy ?? "SELF"
-  );
-  const [address, setAddress] = useState(initialPatient?.address ?? "");
-  const [cityDistrict, setCityDistrict] = useState(
-    initialPatient?.cityDistrict ?? ""
-  );
-  const [stateName, setStateName] = useState(initialPatient?.state ?? "ASSAM");
-  const [pinCode, setPinCode] = useState(initialPatient?.pinCode ?? "");
-  const [nextOfKin, setNextOfKin] = useState(initialPatient?.nextOfKin ?? "");
-  const [relation, setRelation] = useState(initialPatient?.relation ?? "");
-
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  const normalizedMobile = normalizeIndianMobile(mobile);
-  const sharedFamily = useQuery(
-    api.patients.findByMobile,
-    mode === "register" && /^\d{10}$/.test(normalizedMobile)
-      ? { mobile: normalizedMobile }
-      : "skip"
-  );
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-
-    if (isOffline) {
-      setError("Offline — cannot save patient until connection returns.");
-      return;
-    }
-    if (fullName.trim().length < 2) {
-      setError("Enter the patient's full name.");
-      return;
-    }
-    if (!/^\d{10}$/.test(normalizedMobile)) {
-      setError("Enter a valid 10-digit mobile number.");
-      return;
-    }
-    const parsedAge = parseCompactAge(ageInput);
-    if (parsedAge === null) {
-      setError("Enter a valid age (e.g. 34, 34Y, 6M, or 12D).");
-      return;
-    }
-
-    const monthsOverride = ageMonths.trim() ? Number(ageMonths) : undefined;
-    const daysOverride = ageDays.trim() ? Number(ageDays) : undefined;
-
-    const payload = {
-      title: title.trim() || undefined,
-      fullName: fullName.trim(),
-      mobile: normalizedMobile,
-      secondMobile: secondMobile.trim() || undefined,
-      dob: dob.trim() || undefined,
-      ageYears: parsedAge.ageYears,
-      ageMonths: parsedAge.ageMonths ?? monthsOverride,
-      ageDays: parsedAge.ageDays ?? daysOverride,
-      gender,
-      category: category.trim() || undefined,
-      doctor: doctor.trim() || undefined,
-      referredBy: referredBy.trim() || undefined,
-      address: address.trim() || undefined,
-      cityDistrict: cityDistrict.trim() || undefined,
-      state: stateName.trim() || undefined,
-      pinCode: pinCode.trim() || undefined,
-      nextOfKin: nextOfKin.trim() || undefined,
-      relation: relation.trim() || undefined,
-    };
-
-    setSubmitting(true);
-    try {
-      if (mode === "register") {
-        const res = await createPatient({
-          ...payload,
-          idempotencyKey,
-        });
-        onSaved(res.patientId, `Registered ${res.uhid}.`);
-      } else if (initialPatient) {
-        await updatePatient({
-          patientId: initialPatient._id,
-          expectedVersion: initialPatient.version,
-          ...payload,
-        });
-        onSaved(initialPatient._id, "Patient saved.");
-      }
-    } catch (err) {
-      setError(extractErrorMessage(err, "Could not save patient."));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <div className="mx-auto max-w-[540px]">
-      <div className="mb-5 flex items-center justify-between border-b border-[#E8E5DF] pb-3">
-        <h1 className="text-[20px] leading-[28px] font-semibold text-[#1C1917]">
-          {mode === "register" ? "New patient" : "Edit patient"}
-        </h1>
-        <Button variant="ghost" size="sm" onClick={onCancel} disabled={submitting}>
-          Back
-        </Button>
-      </div>
-
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="pt-name">Name</Label>
-          <Input
-            id="pt-name"
-            type="text"
-            autoFocus
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            placeholder="Full name"
-            disabled={submitting || isOffline}
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="pt-mobile">Mobile</Label>
-          <Input
-            id="pt-mobile"
-            type="tel"
-            value={mobile}
-            onChange={(e) => setMobile(e.target.value)}
-            placeholder="10-digit mobile"
-            className="tabular-nums"
-            disabled={submitting || isOffline}
-          />
-        </div>
-
-        {mode === "register" && sharedFamily && sharedFamily.length > 0 && (
-          <div className="rounded-[6px] border border-[#EAD6B4] bg-[#FAF3E6] p-3 text-[13px] text-[#7C4A03]">
-            <div className="mb-1.5 font-medium">
-              Already registered on this mobile ({sharedFamily.length})
-            </div>
-            <div className="space-y-1">
-              {sharedFamily.map((member) => (
-                <div
-                  key={member._id}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <span className="tabular-nums text-[#1C1917]">
-                    {displayFullName(member)} ({formatPatientAgeLabel(member)} ·{" "}
-                    {formatGenderShort(member.gender)})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenExisting(member._id)}
-                    className="font-medium text-[#1F5C58] hover:underline cursor-pointer"
-                  >
-                    Open
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label>Gender</Label>
-            <SegmentedControl
-              ariaLabel="Gender"
-              fullWidth
-              value={gender}
-              onChange={setGender}
-              disabled={submitting || isOffline}
-              options={[
-                { value: "male", label: "M" },
-                { value: "female", label: "F" },
-                { value: "other", label: "Other" },
-              ]}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="pt-age">Age</Label>
-            <Input
-              id="pt-age"
-              type="text"
-              value={ageInput}
-              onChange={(e) => setAgeInput(e.target.value)}
-              placeholder="e.g. 34Y"
-              className="tabular-nums"
-              disabled={submitting || isOffline}
-            />
-          </div>
-        </div>
-
-        <div className="border-t border-[#E8E5DF] pt-3">
-          <button
-            type="button"
-            onClick={() => setMoreOpen((open) => !open)}
-            className="text-[13px] font-medium text-[#1F5C58] hover:underline cursor-pointer"
-          >
-            {moreOpen ? "− Hide more details" : "+ More details"}
-          </button>
-
-          {moreOpen && (
-            <div className="grid grid-cols-2 gap-4 pt-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-title">Title</Label>
-                <Input
-                  id="pt-title"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Mr. / Mrs. / Ms."
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-second-mobile">Second mobile</Label>
-                <Input
-                  id="pt-second-mobile"
-                  type="tel"
-                  value={secondMobile}
-                  onChange={(e) => setSecondMobile(e.target.value)}
-                  className="tabular-nums"
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-dob">DOB</Label>
-                <Input
-                  id="pt-dob"
-                  type="date"
-                  value={dob}
-                  onChange={(e) => setDob(e.target.value)}
-                  className="tabular-nums"
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="pt-months">Months</Label>
-                  <Input
-                    id="pt-months"
-                    type="number"
-                    min="0"
-                    max="11"
-                    value={ageMonths}
-                    onChange={(e) => setAgeMonths(e.target.value)}
-                    className="tabular-nums"
-                    disabled={submitting || isOffline}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="pt-days">Days</Label>
-                  <Input
-                    id="pt-days"
-                    type="number"
-                    min="0"
-                    max="31"
-                    value={ageDays}
-                    onChange={(e) => setAgeDays(e.target.value)}
-                    className="tabular-nums"
-                    disabled={submitting || isOffline}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-category">Category</Label>
-                <Input
-                  id="pt-category"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-referred">Referred by</Label>
-                <Input
-                  id="pt-referred"
-                  value={referredBy}
-                  onChange={(e) => setReferredBy(e.target.value)}
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="col-span-2 space-y-1.5">
-                <Label htmlFor="pt-doctor">Doctor</Label>
-                <Input
-                  id="pt-doctor"
-                  value={doctor}
-                  onChange={(e) => setDoctor(e.target.value)}
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="col-span-2 space-y-1.5">
-                <Label htmlFor="pt-address">Address</Label>
-                <Input
-                  id="pt-address"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-city">City / District</Label>
-                <Input
-                  id="pt-city"
-                  value={cityDistrict}
-                  onChange={(e) => setCityDistrict(e.target.value)}
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-state">State</Label>
-                <Input
-                  id="pt-state"
-                  value={stateName}
-                  onChange={(e) => setStateName(e.target.value)}
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-pin">PIN</Label>
-                <Input
-                  id="pt-pin"
-                  value={pinCode}
-                  onChange={(e) => setPinCode(e.target.value)}
-                  className="tabular-nums"
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="pt-relation">Relation</Label>
-                <Input
-                  id="pt-relation"
-                  value={relation}
-                  onChange={(e) => setRelation(e.target.value)}
-                  placeholder="Spouse / Child / Parent"
-                  disabled={submitting || isOffline}
-                />
-              </div>
-
-              <div className="col-span-2 space-y-1.5">
-                <Label htmlFor="pt-kin">Next of kin</Label>
-                <Input
-                  id="pt-kin"
-                  value={nextOfKin}
-                  onChange={(e) => setNextOfKin(e.target.value)}
-                  disabled={submitting || isOffline}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-
-        {error && (
-          <div
-            role="alert"
-            className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-          >
-            {error}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onCancel}
-            disabled={submitting}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={submitting || isOffline}>
-            {submitting
-              ? mode === "register"
-                ? "Registering..."
-                : "Saving..."
-              : mode === "register"
-                ? "Register patient"
-                : "Save patient"}
-          </Button>
-        </div>
-      </form>
     </div>
   );
 }

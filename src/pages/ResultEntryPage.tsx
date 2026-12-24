@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { ArrowLeft, Printer } from "lucide-react";
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import {
@@ -11,12 +11,20 @@ import {
   type OrderStatusValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useIsOffline } from "../components/OfflineBanner";
 import { PatientStrip } from "../components/PatientStrip";
 import { ReportPrintSheet } from "../components/ReportPrintSheet";
 import { SimpleRichEditor } from "../components/SimpleRichEditor";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../components/ui/collapsible";
 import { Input } from "../components/ui/input";
+import { Kbd } from "../components/ui/kbd";
 import { Label } from "../components/ui/label";
 import {
   Select,
@@ -25,7 +33,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
-import { Keycap, StatusDot, type StatusTone } from "../components/ui/status-dot";
+import { Skeleton } from "../components/ui/skeleton";
+import { StatusDot, type StatusTone } from "../components/ui/status-dot";
 import { applyAbnormalHighlightsToHtml } from "../lib/abnormalHighlight";
 import { formatIstDateTime } from "../lib/format";
 import { sanitizeReportHtml } from "../lib/sanitizeHtml";
@@ -72,6 +81,7 @@ export function ResultEntryWorkspace({
   hasNextOrder?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const navigate = useNavigate();
   const me = useQuery(api.users.me);
   const isOffline = useIsOffline();
   const reportData = useQuery(api.reports.getByOrder, { orderId });
@@ -111,6 +121,12 @@ export function ResultEntryWorkspace({
   const [printVersion, setPrintVersion] = useState<Doc<"reportVersions"> | null>(
     null
   );
+  const [confirmPrompt, setConfirmPrompt] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
   const [notice, setNotice] = useState<{
     kind: "success" | "error";
     text: string;
@@ -134,13 +150,11 @@ export function ResultEntryWorkspace({
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [dirty]);
 
-  // Reset transient UI state only when switching to a different order.
   useEffect(() => {
     setVersionsOpen(false);
     setNotice(null);
   }, [orderId]);
 
-  // Sync editor content whenever the active order or its latest saved version changes.
   useEffect(() => {
     setAmendMode(false);
     setAmendmentReason("");
@@ -169,7 +183,6 @@ export function ResultEntryWorkspace({
     }
   }, [latestVersion, selectedTemplateCode, defaultTemplate]);
 
-  // Auto-load the exact-match template once per editable fresh order without marking it dirty.
   useEffect(() => {
     if (!order || !me || !defaultTemplate || latestVersion) return;
     const isEditableRole = me.role === "lab" || me.role === "doctor";
@@ -200,19 +213,38 @@ export function ResultEntryWorkspace({
     if (!activeTemplates || !selectedTemplateCode) return;
     const tpl = activeTemplates.find((t) => t.code === selectedTemplateCode);
     if (!tpl) return;
-    setContentHtml(tpl.contentHtml);
-    setDirty(true);
-    showNotice("success", `Loaded template ${tpl.code}.`);
+    const doApply = () => {
+      setContentHtml(tpl.contentHtml);
+      setDirty(true);
+      showNotice("success", `Loaded template ${tpl.code}.`);
+    };
+    if (dirty || contentHtml.trim().length > 0) {
+      setConfirmPrompt({
+        title: "Replace current report content?",
+        description: `Loading template ${tpl.code} will replace the text currently in the editor.`,
+        confirmLabel: "Replace content",
+        onConfirm: doApply,
+      });
+      return;
+    }
+    doApply();
   }
 
-  function confirmDiscardIfDirty(event?: React.MouseEvent): boolean {
-    if (!dirty) return true;
-    if (!window.confirm("You have unsaved report changes. Discard them?")) {
-      event?.preventDefault();
-      return false;
+  function guardNavigation(action: () => void) {
+    if (!dirty) {
+      action();
+      return;
     }
-    setDirty(false);
-    return true;
+    setConfirmPrompt({
+      title: "Discard unsaved changes?",
+      description:
+        "You have unsaved report changes. Leaving now will discard them.",
+      confirmLabel: "Discard",
+      onConfirm: () => {
+        setDirty(false);
+        action();
+      },
+    });
   }
 
   async function handleCollectSample() {
@@ -371,16 +403,18 @@ export function ResultEntryWorkspace({
   if (reportData === undefined) {
     return (
       <div className="space-y-4 p-6" aria-busy="true">
-        <div className="opd-skel h-12 w-full" />
-        <div className="opd-skel h-72 w-full rounded-[8px]" />
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-72 w-full rounded-lg" />
       </div>
     );
   }
 
   if (order === null) {
     return (
-      <div className="space-y-3 p-8">
-        <p className="text-[14px] text-[#8E2420]">Order was not found.</p>
+      <div className="space-y-3 p-6">
+        <Alert variant="destructive">
+          <AlertDescription>Order was not found.</AlertDescription>
+        </Alert>
         {!embedded && (
           <Button variant="outline" size="sm" asChild>
             <Link to="/worklist">Back to Worklist</Link>
@@ -409,9 +443,8 @@ export function ResultEntryWorkspace({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-white">
+    <div className="flex h-full min-h-0 flex-col bg-card">
       <PatientStrip
-        compact={embedded}
         patient={{
           name: order.patientSnapshot.fullName,
           ageLabel: order.patientSnapshot.ageLabel,
@@ -419,14 +452,25 @@ export function ResultEntryWorkspace({
           uhid: order.patientSnapshot.uhid,
           duesPaise: patient?.duesPaise ?? 0,
         }}
+        actions={
+          !embedded ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => guardNavigation(() => navigate("/worklist"))}
+            >
+              <ArrowLeft className="size-3.5" strokeWidth={1.6} />
+              Worklist
+            </Button>
+          ) : undefined
+        }
       />
 
-      {/* Scrollable Editor Body */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-[19px] leading-[26px] font-semibold text-[#1C1917]">
+              <h1 className="text-xl font-semibold text-foreground">
                 {order.serviceName}
               </h1>
               <StatusDot
@@ -434,10 +478,10 @@ export function ResultEntryWorkspace({
                 label={ORDER_STATUS_LABELS[order.status]}
               />
             </div>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-[#6B655E]">
-              <span className="opd-mono text-[11px]">{order.labNo}</span>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+              <span className="opd-mono">{order.labNo}</span>
               <span>·</span>
-              <span className="opd-mono text-[11px]">{order.serviceCode}</span>
+              <span className="opd-mono">{order.serviceCode}</span>
               <span>·</span>
               <span>{DEPARTMENT_LABELS[order.department]}</span>
               {order.sampleType && (
@@ -456,89 +500,67 @@ export function ResultEntryWorkspace({
               )}
             </p>
           </div>
-
-          {!embedded && (
-            <Button variant="ghost" size="sm" asChild>
-              <Link to="/worklist" onClick={(e) => confirmDiscardIfDirty(e)}>
-                <ArrowLeft className="size-3.5" strokeWidth={1.6} />
-                Worklist
-              </Link>
-            </Button>
-          )}
         </div>
 
-        {/* Sibling tests on the same Lab No */}
         {siblings && siblings.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E8E5DF] pb-3.5">
-            <span className="mr-1 text-[12px] text-[#6B655E]">Same Lab No</span>
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
+            <span className="mr-1 text-xs text-muted-foreground">
+              Same Lab No
+            </span>
             {siblings.map((sib) => {
               const active = sib._id === order._id;
-              const chipClass = cn(
-                "inline-flex items-center gap-1.5 rounded-[999px] border px-2.5 py-1 text-[12px] font-medium transition-colors duration-[120ms] cursor-pointer",
-                active
-                  ? "border-[#1F5C58] bg-[#EDF4F3] text-[#1C1917]"
-                  : "border-[#E8E5DF] bg-[#F8F7F4] text-[#57534E] hover:bg-[#F2F0EC] hover:text-[#1C1917]"
-              );
-              const content = (
-                <>
+              return (
+                <Button
+                  key={sib._id}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (active) return;
+                    guardNavigation(() => {
+                      if (onSelectOrder) {
+                        onSelectOrder(sib._id);
+                      } else {
+                        navigate(`/result-entry?orderId=${sib._id}`);
+                      }
+                    });
+                  }}
+                  className={cn(
+                    "h-7 rounded-full border-border bg-background px-2.5",
+                    active &&
+                      "border-primary bg-accent text-foreground hover:bg-accent"
+                  )}
+                >
                   <StatusDot
                     tone={orderStatusTone(sib.status)}
                     label={ORDER_STATUS_LABELS[sib.status]}
                     dotOnly
                   />
-                  <span className="opd-mono text-[11px]">{sib.serviceCode}</span>
-                </>
-              );
-              return onSelectOrder ? (
-                <button
-                  key={sib._id}
-                  type="button"
-                  onClick={() => {
-                    if (!active && !confirmDiscardIfDirty()) return;
-                    onSelectOrder(sib._id);
-                  }}
-                  className={chipClass}
-                >
-                  {content}
-                </button>
-              ) : (
-                <Link
-                  key={sib._id}
-                  to={`/result-entry?orderId=${sib._id}`}
-                  onClick={(e) => {
-                    if (!active) confirmDiscardIfDirty(e);
-                  }}
-                  className={chipClass}
-                >
-                  {content}
-                </Link>
+                  <span className="opd-mono text-xs">{sib.serviceCode}</span>
+                </Button>
               );
             })}
           </div>
         )}
 
         {notice && (
-          <div
+          <Alert
             key={notice.nonce}
-            role={notice.kind === "error" ? "alert" : "status"}
-            className={cn(
-              "rounded-[6px] border px-3.5 py-2 text-[13px]",
-              notice.kind === "error"
-                ? "border-[#E8C5C3] bg-[#FAEDEC] text-[#8E2420]"
-                : "opd-feedback-wash border-[#E8E5DF] bg-[#FAF9F6] text-[#1C1917]"
-            )}
+            variant={notice.kind === "error" ? "destructive" : "success"}
+            className={notice.kind === "success" ? "opd-feedback-wash" : undefined}
           >
-            {notice.text}
-          </div>
+            <AlertDescription>{notice.text}</AlertDescription>
+          </Alert>
         )}
 
         {order.status === "pending_sample" && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[7px] border border-[#EAD6B4] bg-[#FAF3E6] px-4 py-2.5 text-[13px] text-[#7C4A03]">
-            <span>
-              {order.department === "radiology" || order.department === "procedure"
+          <Alert variant="warning">
+            <AlertDescription>
+              {order.department === "radiology" ||
+              order.department === "procedure"
                 ? "Order has not been started yet."
                 : "Sample has not been collected yet. Collect it before entering results."}
-            </span>
+            </AlertDescription>
             {canCollectCurrentOrder && (
               <div className="flex flex-wrap items-center gap-2">
                 {(isLab || isAdmin) && pendingSiblingCount > 1 && (
@@ -568,10 +590,9 @@ export function ResultEntryWorkspace({
                 </Button>
               </div>
             )}
-          </div>
+          </Alert>
         )}
 
-        {/* Template picker */}
         {editorEditable && (
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -579,7 +600,10 @@ export function ResultEntryWorkspace({
               onValueChange={setSelectedTemplateCode}
               disabled={isOffline || busy !== null}
             >
-              <SelectTrigger className="h-9 w-[290px] text-[13px]" aria-label="Select template">
+              <SelectTrigger
+                className="w-72 text-sm"
+                aria-label="Select template"
+              >
                 <SelectValue placeholder="Choose report template" />
               </SelectTrigger>
               <SelectContent>
@@ -598,8 +622,6 @@ export function ResultEntryWorkspace({
             </Select>
             <Button
               variant="outline"
-              size="sm"
-              className="h-9"
               disabled={!selectedTemplateCode || isOffline || busy !== null}
               onClick={applySelectedTemplate}
             >
@@ -608,10 +630,9 @@ export function ResultEntryWorkspace({
           </div>
         )}
 
-        {/* Signed banner */}
         {order.status === "signed_off" && latestVersion && !amendMode && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[7px] border border-[#CFE2D8] bg-[#ECF4F0] px-4 py-2 text-[13px] text-[#275A44]">
-            <span>
+          <Alert variant="success">
+            <AlertDescription>
               Signed by{" "}
               <strong className="font-semibold">
                 {latestVersion.signedOffByName}
@@ -625,14 +646,13 @@ export function ResultEntryWorkspace({
               {latestVersion.isAmendment
                 ? ` · Amended v${latestVersion.versionNumber}`
                 : ` · v${latestVersion.versionNumber}`}
-            </span>
-          </div>
+            </AlertDescription>
+          </Alert>
         )}
 
-        {/* Amendment reason box */}
         {amendMode && (
-          <div className="space-y-1.5 rounded-[7px] border border-[#EAD6B4] bg-[#FAF3E6] p-3.5">
-            <Label htmlFor="amend-reason" className="text-[#7C4A03]">
+          <Alert variant="warning" className="block space-y-1.5">
+            <Label htmlFor="amend-reason" className="text-warning">
               Amendment reason (required — previous signed version stays immutable)
             </Label>
             <Input
@@ -644,11 +664,11 @@ export function ResultEntryWorkspace({
               }}
               placeholder="Explain why this signed report is being amended (min 5 characters)"
               disabled={isOffline || busy !== null}
+              className="bg-card"
             />
-          </div>
+          </Alert>
         )}
 
-        {/* Editor or read-only preview */}
         {editorEditable ? (
           <SimpleRichEditor
             value={contentHtml}
@@ -661,84 +681,87 @@ export function ResultEntryWorkspace({
           />
         ) : (
           <div
-            className="opd-report-body min-h-[200px] rounded-[8px] border border-[#E8E5DF] bg-[#FCFBFA] p-5"
+            className="opd-report-body min-h-48 rounded-lg border border-border bg-ledger p-5"
             dangerouslySetInnerHTML={{ __html: readOnlyHtml }}
           />
         )}
 
-        {/* Immutable version history (flat hairline section) */}
         {versions.length > 0 && (
-          <div className="border-t border-[#E8E5DF] pt-4">
-            <button
-              type="button"
-              aria-expanded={versionsOpen}
-              onClick={() => setVersionsOpen((open) => !open)}
-              className="flex w-full items-center justify-between text-[13px] font-medium text-[#57534E] hover:text-[#1C1917] cursor-pointer"
-            >
-              <span className="tabular-nums">Versions ({versions.length})</span>
-              <span className="text-[#1F5C58]">
-                {versionsOpen ? "Hide" : "Show"}
-              </span>
-            </button>
+          <Collapsible
+            open={versionsOpen}
+            onOpenChange={setVersionsOpen}
+            className="border-t border-border pt-4"
+          >
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                className="flex w-full justify-between px-0 hover:bg-transparent"
+              >
+                <span className="text-sm font-medium text-secondary-foreground tabular-nums">
+                  Versions ({versions.length})
+                </span>
+                <span className="text-xs font-medium text-primary">
+                  {versionsOpen ? "Hide" : "Show"}
+                </span>
+              </Button>
+            </CollapsibleTrigger>
 
-            {versionsOpen && (
-              <div className="mt-2 divide-y divide-[#E8E5DF] border-y border-[#E8E5DF]">
-                {versions.map((ver) => (
-                  <div
-                    key={ver._id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-[13px]"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2.5">
-                        <span className="opd-mono text-[12px] font-medium text-[#1C1917]">
-                          v{ver.versionNumber}
-                        </span>
-                        <StatusDot
-                          tone={
-                            ver.isAmendment
-                              ? "warn"
-                              : ver.status === "signed_off"
-                                ? "ok"
-                                : "info"
-                          }
-                          label={
-                            ver.isAmendment
-                              ? "Amended"
-                              : ver.status === "signed_off"
-                                ? "Signed"
-                                : "Draft"
-                          }
-                        />
-                      </div>
-                      <div className="tabular-nums text-[12px] text-[#6B655E]">
-                        {ver.signedOffByName ?? ver.enteredByName} ·{" "}
-                        {formatIstDateTime(ver.signedOffAt ?? ver.enteredAt)}
-                        {ver.amendmentReason ? ` · ${ver.amendmentReason}` : ""}
-                      </div>
+            <CollapsibleContent className="mt-2 divide-y divide-border border-y border-border">
+              {versions.map((ver) => (
+                <div
+                  key={ver._id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm"
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="opd-mono text-xs font-medium text-foreground">
+                        v{ver.versionNumber}
+                      </span>
+                      <StatusDot
+                        tone={
+                          ver.isAmendment
+                            ? "warn"
+                            : ver.status === "signed_off"
+                              ? "ok"
+                              : "info"
+                        }
+                        label={
+                          ver.isAmendment
+                            ? "Amended"
+                            : ver.status === "signed_off"
+                              ? "Signed"
+                              : "Draft"
+                        }
+                      />
                     </div>
-                    <Button
-                      variant="link"
-                      size="sm"
-                      onClick={() => {
-                        setPrintVersion(ver);
-                        setPrintOpen(true);
-                      }}
-                    >
-                      View / Print
-                    </Button>
+                    <div className="text-xs text-muted-foreground tabular-nums">
+                      {ver.signedOffByName ?? ver.enteredByName} ·{" "}
+                      {formatIstDateTime(ver.signedOffAt ?? ver.enteredAt)}
+                      {ver.amendmentReason ? ` · ${ver.amendmentReason}` : ""}
+                    </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={() => {
+                      setPrintVersion(ver);
+                      setPrintOpen(true);
+                    }}
+                  >
+                    View / Print
+                  </Button>
+                </div>
+              ))}
+            </CollapsibleContent>
+          </Collapsible>
         )}
       </div>
 
-      {/* Calm sticky bottom action bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E8E5DF] bg-[#FCFBFA] px-6 py-3">
-        <div className="text-[12px] text-[#6B655E]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-ledger px-6 py-3">
+        <div className="text-xs text-muted-foreground">
           {dirty ? (
-            <span className="font-medium text-[#7C4A03]">Unsaved changes</span>
+            <span className="font-medium text-warning">Unsaved changes</span>
           ) : (
             <>
               {isAdmin && "View only — admins cannot edit drafts or sign off."}
@@ -798,9 +821,9 @@ export function ResultEntryWorkspace({
                       ? "Sign off & next"
                       : "Sign off"}
                 </span>
-                <Keycap className="h-[18px] border-white/25 bg-white/10 text-[10px] text-white">
+                <Kbd className="border-primary-foreground/25 bg-primary-foreground/10 text-primary-foreground">
                   Ctrl+↵
-                </Keycap>
+                </Kbd>
               </Button>
             </>
           )}
@@ -854,6 +877,21 @@ export function ResultEntryWorkspace({
           onOpenChange={setPrintOpen}
         />
       )}
+
+      <ConfirmDialog
+        open={confirmPrompt !== null}
+        title={confirmPrompt?.title ?? ""}
+        description={confirmPrompt?.description ?? ""}
+        confirmLabel={confirmPrompt?.confirmLabel ?? "Confirm"}
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setConfirmPrompt(null)}
+        onConfirm={() => {
+          const run = confirmPrompt?.onConfirm;
+          setConfirmPrompt(null);
+          run?.();
+        }}
+      />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   normalizeAppUsername,
 } from "../../convex/lib/constants";
 import { OfflineBanner, useIsOffline } from "../components/OfflineBanner";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -96,16 +97,15 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-white">
+    <div className="flex min-h-dvh flex-col bg-card">
       <OfflineBanner message="Offline — cannot sign in until connection returns." />
 
-      <div className="grid flex-1 lg:grid-cols-[45%_55%]">
-        {/* Left 45% — White editorial sign-in column */}
-        <div className="flex flex-col justify-between bg-white px-8 py-10 sm:px-14 lg:px-16">
+      <div className="grid flex-1 lg:grid-cols-12">
+        <div className="flex flex-col justify-between bg-card px-6 py-8 sm:px-12 lg:col-span-5 lg:px-14">
           <div className="flex items-center gap-2.5">
             <div
               aria-hidden="true"
-              className="flex size-7 items-center justify-center rounded-[6px] bg-[#1F5C58] text-white"
+              className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground"
             >
               <svg
                 viewBox="0 0 16 16"
@@ -118,17 +118,17 @@ export function LoginPage() {
                 <path d="M8 3v10M3 8h10" />
               </svg>
             </div>
-            <span className="text-[15px] font-semibold tracking-tight text-[#1C1917]">
+            <span className="text-base font-semibold tracking-tight text-foreground">
               OPD Desk
             </span>
           </div>
 
-          <div className="mx-auto w-full max-w-[360px] py-12">
-            <div className="space-y-1.5 pb-7">
-              <h1 className="text-[24px] leading-[32px] font-semibold tracking-[-0.02em] text-[#1C1917]">
+          <div className="mx-auto w-full max-w-sm py-12">
+            <div className="space-y-1.5 pb-6">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 Sign in to OPD Desk
               </h1>
-              <p className="text-[14px] text-[#6B655E]">
+              <p className="text-sm text-muted-foreground">
                 Enter your staff credentials to continue your shift.
               </p>
             </div>
@@ -145,7 +145,7 @@ export function LoginPage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   disabled={pending || isOffline}
-                  className="h-[42px]"
+                  className="h-10"
                   placeholder="Enter username"
                 />
               </div>
@@ -160,17 +160,14 @@ export function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={pending || isOffline}
-                  className="h-[42px]"
+                  className="h-10"
                 />
               </div>
 
               {error && (
-                <div
-                  role="alert"
-                  className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] leading-5 text-[#8E2420]"
-                >
-                  {error}
-                </div>
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
               )}
 
               <Button
@@ -184,26 +181,25 @@ export function LoginPage() {
             </form>
           </div>
 
-          <div className="text-[12px] text-[#6B655E]">
+          <div className="text-xs text-muted-foreground">
             Outpatient registration, billing, lab triage &amp; reporting
           </div>
         </div>
 
-        {/* Right 55% — Restrained surgical slate-teal architectural panel */}
-        <div className="opd-login-texture relative hidden flex-col justify-between overflow-hidden bg-[#1F5C58] p-14 text-white lg:flex">
-          <div className="flex items-center justify-between text-[12px] tracking-[0.06em] text-white/75">
+        <div className="opd-login-texture relative hidden flex-col justify-between overflow-hidden bg-primary p-14 text-primary-foreground lg:col-span-7 lg:flex">
+          <div className="flex items-center justify-between text-xs tracking-wider text-primary-foreground/75">
             <span className="opd-mono">OPD &amp; DIAGNOSTICS</span>
-            <span className="opd-mono">Guwahati · IST</span>
+            <span className="opd-mono">IST</span>
           </div>
 
-          <div className="max-w-[440px] space-y-5">
-            <div aria-hidden="true" className="h-[1px] w-12 bg-white/35" />
-            <h2 className="text-[32px] leading-[40px] font-medium tracking-[-0.02em] text-white">
+          <div className="max-w-md space-y-5">
+            <div aria-hidden="true" className="h-px w-12 bg-primary-foreground/35" />
+            <h2 className="text-2xl font-medium tracking-tight text-primary-foreground">
               Outpatient registration, billing, lab triage, and sign-off in one calm desk.
             </h2>
           </div>
 
-          <div className="text-[12px] text-white/70">
+          <div className="text-xs text-primary-foreground/70">
             Role-based access · Audit-logged sign-off
           </div>
         </div>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { MoreHorizontal } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import {
@@ -11,21 +12,37 @@ import {
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { useIsOffline } from "../components/OfflineBanner";
-import { AdminDailyCollectionTab } from "./AdminDailyCollectionTab";
-import { AdminServicesTab } from "./AdminServicesTab";
-import { AdminTemplatesTab } from "./AdminTemplatesTab";
-import { Button } from "../components/ui/button";
+import { Alert, AlertDescription } from "../components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog";
+import { Button, buttonVariants } from "../components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { SegmentedControl } from "../components/ui/segmented-control";
+import { Skeleton } from "../components/ui/skeleton";
 import { StatusDot } from "../components/ui/status-dot";
 import {
   Table,
@@ -35,8 +52,12 @@ import {
   TableHeader,
   TableRow,
 } from "../components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import { formatIstDateTime } from "../lib/format";
-import { cn } from "../lib/utils";
+import { AdminDailyCollectionTab } from "./AdminDailyCollectionTab";
+import { AdminServicesTab } from "./AdminServicesTab";
+import { AdminTemplatesTab } from "./AdminTemplatesTab";
 
 const ROLE_LABELS: Record<AppRole, string> = {
   admin: "Admin",
@@ -79,7 +100,9 @@ export function AdminPage() {
   const [credentialsTarget, setCredentialsTarget] = useState<StaffRow | null>(
     null
   );
-  const [deactivateTarget, setDeactivateTarget] = useState<StaffRow | null>(null);
+  const [deactivateTarget, setDeactivateTarget] = useState<StaffRow | null>(
+    null
+  );
 
   const staffArgs = {
     role: roleFilter === "all" ? undefined : roleFilter,
@@ -135,80 +158,81 @@ export function AdminPage() {
   }
 
   return (
-    <div className="space-y-6 px-8 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E8E5DF] pb-4">
-        <div className="flex flex-wrap items-center gap-5">
-          <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.01em] text-[#1C1917]">
-            Admin
-          </h1>
-
-          <SegmentedControl
-            ariaLabel="Admin sections"
-            value={activeTab}
-            onChange={setActiveTab}
-            options={[
-              { value: "staff", label: "Staff" },
-              { value: "services", label: "Services" },
-              { value: "templates", label: "Templates" },
-              { value: "collection", label: "Daily collection" },
-              { value: "audit", label: "Audit log" },
-            ]}
-          />
-        </div>
-
-        {activeTab === "staff" && (
-          <Button onClick={() => setCreateOpen(true)} disabled={isOffline}>
-            Add staff
-          </Button>
-        )}
-      </div>
-
-      {notice && (
-        <div
-          key={notice.nonce}
-          role={notice.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "rounded-[6px] border px-4 py-2 text-[13px]",
-            notice.kind === "error"
-              ? "border-[#E8C5C3] bg-[#FAEDEC] text-[#8E2420]"
-              : "opd-feedback-wash border-[#E8E5DF] bg-[#FAF9F6] text-[#1C1917]"
-          )}
-        >
-          {notice.text}
-        </div>
-      )}
-
-      {activeTab === "staff" ? (
-        <div className="space-y-4">
+    <div className="space-y-6 px-6 py-5">
+      <Tabs
+        value={activeTab}
+        onValueChange={(next) =>
+          setActiveTab(
+            next as "staff" | "services" | "templates" | "collection" | "audit"
+          )
+        }
+        className="space-y-6"
+      >
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <SegmentedControl
-              ariaLabel="Filter by role"
-              size="sm"
-              value={roleFilter}
-              onChange={setRoleFilter}
-              options={[
-                { value: "all", label: "All roles" },
-                ...ROLES.map((role) => ({
-                  value: role,
-                  label: ROLE_LABELS[role],
-                })),
-              ]}
-            />
-
-            <SegmentedControl
-              ariaLabel="Filter by status"
-              size="sm"
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={[
-                { value: "all", label: "All" },
-                { value: "active", label: "Active" },
-                { value: "inactive", label: "Inactive" },
-              ]}
-            />
+            <h1 className="text-xl font-semibold text-foreground">Admin</h1>
+            {activeTab === "staff" && (
+              <Button onClick={() => setCreateOpen(true)} disabled={isOffline}>
+                Add staff
+              </Button>
+            )}
           </div>
 
-          <section className="border-y border-[#E8E5DF] bg-white">
+          <TabsList className="w-full justify-start overflow-x-auto">
+            <TabsTrigger value="staff">Staff</TabsTrigger>
+            <TabsTrigger value="services">Services</TabsTrigger>
+            <TabsTrigger value="templates">Templates</TabsTrigger>
+            <TabsTrigger value="collection">Daily collection</TabsTrigger>
+            <TabsTrigger value="audit">Audit log</TabsTrigger>
+          </TabsList>
+        </div>
+
+        {notice && (
+          <Alert
+            key={notice.nonce}
+            variant={notice.kind === "error" ? "destructive" : "success"}
+            className={notice.kind === "success" ? "opd-feedback-wash" : undefined}
+          >
+            <AlertDescription>{notice.text}</AlertDescription>
+          </Alert>
+        )}
+
+        <TabsContent value="staff" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <ToggleGroup
+              type="single"
+              size="sm"
+              aria-label="Filter by role"
+              value={roleFilter}
+              onValueChange={(next) => {
+                if (next) setRoleFilter(next as "all" | AppRole);
+              }}
+            >
+              <ToggleGroupItem value="all">All roles</ToggleGroupItem>
+              {ROLES.map((role) => (
+                <ToggleGroupItem key={role} value={role}>
+                  {ROLE_LABELS[role]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+
+            <ToggleGroup
+              type="single"
+              size="sm"
+              aria-label="Filter by status"
+              value={statusFilter}
+              onValueChange={(next) => {
+                if (next)
+                  setStatusFilter(next as "all" | "active" | "inactive");
+              }}
+            >
+              <ToggleGroupItem value="all">All</ToggleGroupItem>
+              <ToggleGroupItem value="active">Active</ToggleGroupItem>
+              <ToggleGroupItem value="inactive">Inactive</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+
+          <section className="border-y border-border bg-card">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -225,46 +249,50 @@ export function AdminPage() {
                   Array.from({ length: 4 }).map((_, index) => (
                     <TableRow key={index} className="hover:bg-transparent">
                       <TableCell colSpan={6}>
-                        <div className="opd-skel h-6 w-full" />
+                        <Skeleton className="h-6 w-full" />
                       </TableCell>
                     </TableRow>
                   ))}
 
-                {staffStatus !== "LoadingFirstPage" && staffRows.length === 0 && (
-                  <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={6} className="py-10 text-center text-[#6B655E]">
-                      No staff accounts match these filters.
-                    </TableCell>
-                  </TableRow>
-                )}
+                {staffStatus !== "LoadingFirstPage" &&
+                  staffRows.length === 0 && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell
+                        colSpan={6}
+                        className="py-10 text-center text-muted-foreground"
+                      >
+                        No staff accounts match these filters.
+                      </TableCell>
+                    </TableRow>
+                  )}
 
                 {staffRows.map((row) => {
                   const isSelf = me?._id === row._id;
                   const busy = actionBusyId === row._id;
                   return (
                     <TableRow key={row._id}>
-                      <TableCell className="font-medium text-[#1C1917]">
+                      <TableCell className="font-medium text-foreground">
                         <div>
                           {row.name}
                           {isSelf && (
-                            <span className="ml-1.5 font-normal text-[#6B655E]">
+                            <span className="ml-1.5 font-normal text-muted-foreground">
                               (you)
                             </span>
                           )}
                         </div>
                         {row.role === "doctor" &&
                           (row.qualification || row.registrationNo) && (
-                            <div className="opd-mono text-[11px] font-normal text-[#6B655E]">
+                            <div className="text-xs font-normal text-muted-foreground">
                               {[row.qualification, row.registrationNo]
                                 .filter(Boolean)
                                 .join(" · ")}
                             </div>
                           )}
                       </TableCell>
-                      <TableCell className="opd-mono text-[12px] text-[#57534E]">
+                      <TableCell className="opd-mono text-xs text-secondary-foreground">
                         {row.username}
                       </TableCell>
-                      <TableCell className="text-[#57534E]">
+                      <TableCell className="text-secondary-foreground">
                         {ROLE_LABELS[row.role]}
                       </TableCell>
                       <TableCell>
@@ -274,50 +302,54 @@ export function AdminPage() {
                           <StatusDot tone="crit" label="Inactive" />
                         )}
                       </TableCell>
-                      <TableCell className="tabular-nums text-[13px] text-[#6B655E] whitespace-nowrap">
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                         {formatIstDateTime(row.updatedAt)}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-4 whitespace-nowrap">
-                          {row.role === "doctor" && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
                             <Button
-                              variant="link"
+                              variant="ghost"
+                              size="icon-sm"
                               disabled={busy || isOffline}
-                              onClick={() => setCredentialsTarget(row)}
+                              aria-label={`Actions for ${row.name}`}
                             >
-                              Credentials
+                              <MoreHorizontal className="size-4" strokeWidth={1.6} />
                             </Button>
-                          )}
-                          <Button
-                            variant="link"
-                            disabled={busy || isOffline}
-                            onClick={() => setResetTarget(row)}
-                          >
-                            Reset password
-                          </Button>
-                          {row.isActive ? (
-                            <Button
-                              variant="link"
-                              disabled={busy || isSelf || isOffline}
-                              title={
-                                isSelf
-                                  ? "You cannot deactivate your own active account."
-                                  : undefined
-                              }
-                              onClick={() => setDeactivateTarget(row)}
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {row.role === "doctor" && (
+                              <DropdownMenuItem
+                                onSelect={() => setCredentialsTarget(row)}
+                              >
+                                Edit credentials
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem
+                              onSelect={() => setResetTarget(row)}
                             >
-                              Deactivate
-                            </Button>
-                          ) : (
-                            <Button
-                              variant="link"
-                              disabled={busy || isOffline}
-                              onClick={() => void handleToggleActive(row, true)}
-                            >
-                              Reactivate
-                            </Button>
-                          )}
-                        </div>
+                              Reset password
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            {row.isActive ? (
+                              <DropdownMenuItem
+                                variant="destructive"
+                                disabled={isSelf}
+                                onSelect={() => setDeactivateTarget(row)}
+                              >
+                                Deactivate
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  void handleToggleActive(row, true)
+                                }
+                              >
+                                Reactivate
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </TableCell>
                     </TableRow>
                   );
@@ -326,77 +358,100 @@ export function AdminPage() {
             </Table>
 
             {staffStatus === "CanLoadMore" && (
-              <div className="flex justify-center border-t border-[#E8E5DF] py-3">
-                <Button variant="outline" size="sm" onClick={() => loadMoreStaff(20)}>
+              <div className="flex justify-center border-t border-border py-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadMoreStaff(20)}
+                >
                   Load more
                 </Button>
               </div>
             )}
           </section>
-        </div>
-      ) : activeTab === "services" ? (
-        <AdminServicesTab isOffline={isOffline} onNotice={showNotice} />
-      ) : activeTab === "templates" ? (
-        <AdminTemplatesTab isOffline={isOffline} onNotice={showNotice} />
-      ) : activeTab === "collection" ? (
-        <AdminDailyCollectionTab isOffline={isOffline} onNotice={showNotice} />
-      ) : (
-        <section className="border-y border-[#E8E5DF] bg-white">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>When</TableHead>
-                <TableHead>Actor</TableHead>
-                <TableHead>Action</TableHead>
-                <TableHead>Summary</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {auditStatus === "LoadingFirstPage" &&
-                Array.from({ length: 4 }).map((_, index) => (
-                  <TableRow key={index} className="hover:bg-transparent">
-                    <TableCell colSpan={4}>
-                      <div className="opd-skel h-6 w-full" />
+        </TabsContent>
+
+        <TabsContent value="services">
+          <AdminServicesTab isOffline={isOffline} onNotice={showNotice} />
+        </TabsContent>
+
+        <TabsContent value="templates">
+          <AdminTemplatesTab isOffline={isOffline} onNotice={showNotice} />
+        </TabsContent>
+
+        <TabsContent value="collection">
+          <AdminDailyCollectionTab
+            isOffline={isOffline}
+            onNotice={showNotice}
+          />
+        </TabsContent>
+
+        <TabsContent value="audit">
+          <section className="border-y border-border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>When</TableHead>
+                  <TableHead>Actor</TableHead>
+                  <TableHead>Action</TableHead>
+                  <TableHead>Summary</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {auditStatus === "LoadingFirstPage" &&
+                  Array.from({ length: 4 }).map((_, index) => (
+                    <TableRow key={index} className="hover:bg-transparent">
+                      <TableCell colSpan={4}>
+                        <Skeleton className="h-6 w-full" />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+
+                {auditStatus !== "LoadingFirstPage" &&
+                  auditRows.length === 0 && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell
+                        colSpan={4}
+                        className="py-10 text-center text-muted-foreground"
+                      >
+                        No audit entries yet.
+                      </TableCell>
+                    </TableRow>
+                  )}
+
+                {auditRows.map((entry) => (
+                  <TableRow key={entry._id}>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+                      {formatIstDateTime(entry.createdAt)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-foreground">
+                      {entry.actorName}
+                    </TableCell>
+                    <TableCell className="text-xs text-secondary-foreground">
+                      {entry.action}
+                    </TableCell>
+                    <TableCell className="text-secondary-foreground">
+                      {entry.summary}
                     </TableCell>
                   </TableRow>
                 ))}
+              </TableBody>
+            </Table>
 
-              {auditStatus !== "LoadingFirstPage" && auditRows.length === 0 && (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={4} className="py-10 text-center text-[#6B655E]">
-                    No audit entries yet.
-                  </TableCell>
-                </TableRow>
-              )}
-
-              {auditRows.map((entry) => (
-                <TableRow key={entry._id}>
-                  <TableCell className="tabular-nums text-[13px] text-[#6B655E] whitespace-nowrap">
-                    {formatIstDateTime(entry.createdAt)}
-                  </TableCell>
-                  <TableCell className="text-[#1C1917] whitespace-nowrap">
-                    {entry.actorName}
-                  </TableCell>
-                  <TableCell>
-                    <span className="opd-mono text-[11px] text-[#57534E]">
-                      {entry.action}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-[#57534E]">{entry.summary}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-
-          {auditStatus === "CanLoadMore" && (
-            <div className="flex justify-center border-t border-[#E8E5DF] py-3">
-              <Button variant="outline" size="sm" onClick={() => loadMoreAudit(20)}>
-                Load more
-              </Button>
-            </div>
-          )}
-        </section>
-      )}
+            {auditStatus === "CanLoadMore" && (
+              <div className="flex justify-center border-t border-border py-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadMoreAudit(20)}
+                >
+                  Load more
+                </Button>
+              </div>
+            )}
+          </section>
+        </TabsContent>
+      </Tabs>
 
       <CreateStaffDialog
         open={createOpen}
@@ -426,16 +481,16 @@ export function AdminPage() {
         onSuccess={(message) => showNotice("success", message)}
       />
 
-      <Dialog
+      <AlertDialog
         open={deactivateTarget !== null}
         onOpenChange={(open) => {
           if (!open) setDeactivateTarget(null);
         }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Deactivate staff account?</DialogTitle>
-            <DialogDescription>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Deactivate staff account?</AlertDialogTitle>
+            <AlertDialogDescription>
               {deactivateTarget && (
                 <>
                   {deactivateTarget.name} ({deactivateTarget.username}) will be
@@ -443,36 +498,36 @@ export function AdminPage() {
                   reactivated.
                 </>
               )}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setDeactivateTarget(null)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
               disabled={
-                deactivateTarget !== null && actionBusyId === deactivateTarget._id
+                deactivateTarget !== null &&
+                actionBusyId === deactivateTarget._id
               }
             >
               Cancel
-            </Button>
-            <Button
-              variant="destructive"
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
               disabled={
                 isOffline ||
                 deactivateTarget === null ||
                 actionBusyId === deactivateTarget._id
               }
-              onClick={() => {
+              onClick={(e) => {
+                e.preventDefault();
                 if (deactivateTarget) {
                   void handleToggleActive(deactivateTarget, false);
                 }
               }}
             >
               Deactivate
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -575,90 +630,98 @@ function CreateStaffDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="staff-name">Name</Label>
-            <Input
-              id="staff-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="staff-username">Username</Label>
-            <Input
-              id="staff-username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="off"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Role</Label>
-            <SegmentedControl
-              ariaLabel="Staff role"
-              fullWidth
-              size="sm"
-              value={role}
-              onChange={setRole}
-              disabled={submitting || isOffline}
-              options={ROLES.map((item) => ({
-                value: item,
-                label: ROLE_LABELS[item],
-              }))}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="staff-password">Password</Label>
-            <Input
-              id="staff-password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          {role === "doctor" && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="staff-qualification">Qualification</Label>
-                <Input
-                  id="staff-qualification"
-                  value={qualification}
-                  onChange={(e) => setQualification(e.target.value)}
-                  placeholder="e.g. MD Pathology"
-                  disabled={submitting || isOffline}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="staff-reg-no">Registration No</Label>
-                <Input
-                  id="staff-reg-no"
-                  value={registrationNo}
-                  onChange={(e) => setRegistrationNo(e.target.value)}
-                  placeholder="e.g. AMC-2019-04821"
-                  className="tabular-nums"
-                  disabled={submitting || isOffline}
-                />
-              </div>
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={handleSubmit}
+          noValidate
+        >
+          <DialogBody className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="staff-name">Name</Label>
+              <Input
+                id="staff-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={submitting || isOffline}
+              />
             </div>
-          )}
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {error}
+            <div className="space-y-1.5">
+              <Label htmlFor="staff-username">Username</Label>
+              <Input
+                id="staff-username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="off"
+                disabled={submitting || isOffline}
+              />
             </div>
-          )}
+
+            <div className="space-y-1.5">
+              <Label>Role</Label>
+              <ToggleGroup
+                type="single"
+                size="sm"
+                aria-label="Staff role"
+                value={role}
+                onValueChange={(next) => {
+                  if (next) setRole(next as AppRole);
+                }}
+                disabled={submitting || isOffline}
+                className="w-full"
+              >
+                {ROLES.map((item) => (
+                  <ToggleGroupItem key={item} value={item} className="flex-1">
+                    {ROLE_LABELS[item]}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="staff-password">Password</Label>
+              <Input
+                id="staff-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                disabled={submitting || isOffline}
+              />
+            </div>
+
+            {role === "doctor" && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="staff-qualification">Qualification</Label>
+                  <Input
+                    id="staff-qualification"
+                    value={qualification}
+                    onChange={(e) => setQualification(e.target.value)}
+                    placeholder="e.g. MD Pathology"
+                    disabled={submitting || isOffline}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="staff-reg-no">Registration No</Label>
+                  <Input
+                    id="staff-reg-no"
+                    value={registrationNo}
+                    onChange={(e) => setRegistrationNo(e.target.value)}
+                    placeholder="e.g. AMC-2019-04821"
+                    className="tabular-nums"
+                    disabled={submitting || isOffline}
+                  />
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
 
           <DialogFooter>
             <Button
@@ -755,27 +818,30 @@ function ResetPasswordDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="reset-new-password">New password</Label>
-            <Input
-              id="reset-new-password"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              autoComplete="new-password"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {error}
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={handleSubmit}
+          noValidate
+        >
+          <DialogBody className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="reset-new-password">New password</Label>
+              <Input
+                id="reset-new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                disabled={submitting || isOffline}
+              />
             </div>
-          )}
+
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
 
           <DialogFooter>
             <Button
@@ -867,38 +933,41 @@ function EditCredentialsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-qualification">Qualification</Label>
-            <Input
-              id="edit-qualification"
-              value={qualification}
-              onChange={(e) => setQualification(e.target.value)}
-              placeholder="e.g. MD Pathology"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-reg-no">Registration No</Label>
-            <Input
-              id="edit-reg-no"
-              value={registrationNo}
-              onChange={(e) => setRegistrationNo(e.target.value)}
-              placeholder="e.g. AMC-2019-04821"
-              className="tabular-nums"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {error}
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={handleSubmit}
+          noValidate
+        >
+          <DialogBody className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-qualification">Qualification</Label>
+              <Input
+                id="edit-qualification"
+                value={qualification}
+                onChange={(e) => setQualification(e.target.value)}
+                placeholder="e.g. MD Pathology"
+                disabled={submitting || isOffline}
+              />
             </div>
-          )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-reg-no">Registration No</Label>
+              <Input
+                id="edit-reg-no"
+                value={registrationNo}
+                onChange={(e) => setRegistrationNo(e.target.value)}
+                placeholder="e.g. AMC-2019-04821"
+                className="tabular-nums"
+                disabled={submitting || isOffline}
+              />
+            </div>
+
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
 
           <DialogFooter>
             <Button

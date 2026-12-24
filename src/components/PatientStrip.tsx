@@ -1,4 +1,6 @@
-import { formatPaise } from "../lib/format";
+import { formatPaise, getInitials } from "../lib/format";
+import { Button } from "./ui/button";
+import { StatusDot } from "./ui/status-dot";
 
 export type PatientStripData = {
   name: string;
@@ -9,65 +11,46 @@ export type PatientStripData = {
   duesPaise: number;
 };
 
-function initialsFor(name: string): string {
-  const parts = name
-    .replace(/^(Mr\.|Mrs\.|Ms\.|Dr\.)\s+/i, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "PT";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 /**
- * Mineral & Paper patient identity bar shared across standalone patient/result screens.
+ * Shared patient identity bar used across Front Desk, Worklist, and Result Entry.
  */
 export function PatientStrip({
   patient,
   onDueClick,
-  compact = false,
+  actions,
 }: {
   patient: PatientStripData;
   onDueClick?: () => void;
-  compact?: boolean;
+  actions?: React.ReactNode;
 }) {
   return (
     <section
       aria-label="Active patient summary"
-      className="border-b border-[#E8E5DF] bg-[#FCFBFA]"
+      className="shrink-0 border-b border-border bg-ledger"
     >
-      <div
-        className={
-          compact
-            ? "flex min-h-[56px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-l-[3px] border-l-[#1F5C58] px-5 py-2.5"
-            : "flex min-h-[60px] flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-l-[3px] border-l-[#1F5C58] px-6 py-2.5"
-        }
-      >
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-l-2 border-l-primary px-6 py-2">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EDF4F3] text-[11px] font-semibold tracking-wide text-[#1F5C58]">
-            {initialsFor(patient.name)}
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-primary">
+            {getInitials(patient.name)}
           </div>
           <div className="min-w-0">
-            <div className="truncate text-[15px] leading-5 font-semibold text-[#1C1917]">
+            <div className="truncate text-base font-semibold leading-5 text-foreground">
               {patient.name}
             </div>
-            <div className="flex flex-wrap items-center gap-x-2 text-[12px] leading-4 text-[#57534E]">
+            <div className="flex flex-wrap items-center gap-x-2 text-xs text-secondary-foreground">
               <span className="tabular-nums">
                 {patient.ageLabel} · {patient.sex}
               </span>
-              <span aria-hidden="true" className="text-[#CFCBC3]">
+              <span aria-hidden="true" className="text-border-hover">
                 ·
               </span>
-              <span className="opd-mono text-[11px] text-[#57534E] whitespace-nowrap">
-                {patient.uhid}
-              </span>
+              <span className="opd-mono whitespace-nowrap">{patient.uhid}</span>
               {patient.mobile && (
                 <>
-                  <span aria-hidden="true" className="text-[#CFCBC3]">
+                  <span aria-hidden="true" className="text-border-hover">
                     ·
                   </span>
-                  <span className="tabular-nums whitespace-nowrap">
+                  <span className="whitespace-nowrap tabular-nums">
                     {patient.mobile}
                   </span>
                 </>
@@ -76,29 +59,35 @@ export function PatientStrip({
           </div>
         </div>
 
-        <div className="shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {patient.duesPaise > 0 ? (
             onDueClick ? (
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={onDueClick}
-                className="inline-flex items-center gap-1.5 rounded-[5px] border border-[#EAD6B4] bg-[#FAF3E6] px-2.5 py-1 tabular-nums text-[12px] font-medium text-[#7C4A03] transition-colors duration-[130ms] hover:bg-[#F5EBD7] cursor-pointer"
+                className="border-warning-border bg-warning-bg text-warning hover:bg-warning-hover hover:text-warning"
               >
-                <span className="size-[6px] rounded-full bg-[#7C4A03]" />
-                Due {formatPaise(patient.duesPaise)}
-              </button>
+                <StatusDot tone="warn" label="" dotOnly />
+                <span className="tabular-nums">
+                  Due {formatPaise(patient.duesPaise)}
+                </span>
+              </Button>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-[#EAD6B4] bg-[#FAF3E6] px-2.5 py-1 tabular-nums text-[12px] font-medium text-[#7C4A03]">
-                <span className="size-[6px] rounded-full bg-[#7C4A03]" />
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-warning-border bg-warning-bg px-3 text-xs font-medium text-warning tabular-nums">
+                <StatusDot tone="warn" label="" dotOnly />
                 Due {formatPaise(patient.duesPaise)}
               </span>
             )
           ) : (
-            <span className="inline-flex items-center gap-1.5 tabular-nums text-[12px] text-[#6B655E]">
-              <span className="size-[6px] rounded-full bg-[#275A44]" />
-              No dues
-            </span>
+            <StatusDot
+              tone="ok"
+              label="No dues"
+              className="px-1 text-muted-foreground"
+            />
           )}
+          {actions}
         </div>
       </div>
     </section>

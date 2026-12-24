@@ -1,15 +1,25 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Core surfaces & ink */
   --color-background: var(--bg-canvas);
   --color-foreground: var(--ink-primary);
   --color-card: var(--bg-surface);
   --color-card-foreground: var(--ink-primary);
   --color-popover: var(--bg-surface);
   --color-popover-foreground: var(--ink-primary);
+  --color-ledger: var(--bg-ledger);
+  --color-hover: var(--bg-hover);
+  --color-stage: var(--bg-stage);
+  --color-paper: var(--bg-paper);
+  --color-paper-border: var(--border-paper);
+
+  /* Brand & interactive */
   --color-primary: var(--accent-primary);
+  --color-primary-hover: var(--accent-hover);
   --color-primary-foreground: #ffffff;
   --color-secondary: var(--bg-subtle);
   --color-secondary-foreground: var(--ink-secondary);
@@ -17,14 +27,39 @@
   --color-muted-foreground: var(--ink-muted);
   --color-accent: var(--accent-soft);
   --color-accent-foreground: var(--ink-primary);
-  --color-destructive: var(--status-crit-solid);
-  --color-destructive-foreground: #ffffff;
+
+  /* Borders */
   --color-border: var(--border-subtle);
+  --color-border-hover: var(--border-hover);
   --color-input: var(--border-control);
   --color-ring: var(--accent-primary);
+
+  /* Semantic triplets */
+  --color-success: var(--status-ok);
+  --color-success-bg: var(--status-ok-bg);
+  --color-success-border: var(--status-ok-border);
+  --color-info: var(--status-info);
+  --color-info-bg: var(--status-info-bg);
+  --color-info-border: var(--status-info-border);
+  --color-warning: var(--status-warn);
+  --color-warning-bg: var(--status-warn-bg);
+  --color-warning-border: var(--status-warn-border);
+  --color-warning-hover: var(--status-warn-hover);
+  --color-destructive: var(--status-crit-solid);
+  --color-destructive-hover: var(--status-crit);
+  --color-destructive-text: var(--status-crit);
+  --color-destructive-bg: var(--status-crit-bg);
+  --color-destructive-border: var(--status-crit-border);
+  --color-destructive-foreground: #ffffff;
+
+  /* Strict radii (3 + pill) */
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
+
+  /* Strict shadows (2 max) */
+  --shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.05);
+  --shadow-lg: 0 14px 36px -14px rgba(28, 25, 23, 0.18);
 }
 
 :root {
@@ -38,6 +73,7 @@
   --bg-ledger: #fcfbfa;
   --bg-stage: #eceae3;
   --bg-paper: #faf8f4;
+  --bg-skel: #ebe8e2;
 
   /* Warm charcoal ink */
   --ink-primary: #1c1917;
@@ -46,6 +82,7 @@
 
   /* Hairlines & WCAG 1.4.11 control borders */
   --border-subtle: #e8e5df;
+  --border-hover: #d4cfc6;
   --border-control: #8f8980;
   --border-paper: #dddad0;
 
@@ -54,15 +91,20 @@
   --accent-hover: #164643;
   --accent-soft: #edf4f3;
 
-  /* Muted semantic palette */
+  /* Muted semantic triplets */
   --status-ok: #275a44;
   --status-ok-bg: #ecf4f0;
+  --status-ok-border: #cfe2d8;
   --status-info: #1e4e68;
   --status-info-bg: #ecf3f7;
+  --status-info-border: #cbdbe4;
   --status-warn: #7c4a03;
   --status-warn-bg: #faf3e6;
+  --status-warn-border: #ead6b4;
+  --status-warn-hover: #f3e7cf;
   --status-crit: #8e2420;
   --status-crit-bg: #faedec;
+  --status-crit-border: #e8c5c3;
   --status-crit-solid: #9e2a25;
 
   --ease-calm: cubic-bezier(0.2, 0, 0, 1);
@@ -76,7 +118,6 @@
   html,
   body {
     font-family: var(--font-sans);
-    font-feature-settings: "calt" 1, "cv05" 1, "cv08" 1;
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
   }
@@ -94,9 +135,12 @@
   select:focus-visible,
   textarea:focus-visible,
   [role="button"]:focus-visible,
-  [role="radio"]:focus-visible {
+  [role="radio"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="checkbox"]:focus-visible,
+  [role="menuitem"]:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px #f8f7f4, 0 0 0 4px #1f5c58;
+    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-primary);
   }
 }
 
@@ -106,19 +150,18 @@
 
 .opd-mono {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums lining-nums slashed-zero;
-  font-feature-settings: "tnum" 1, "lnum" 1, "zero" 1, "ss02" 1;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .opd-skel {
-  background-color: #ebe8e2;
+  background-color: var(--bg-skel);
   border-radius: 4px;
 }
 
 .opd-report-body {
   font-size: 14px;
-  line-height: 1.55;
-  color: #1c1917;
+  line-height: 1.5;
+  color: var(--ink-primary);
 }
 
 .opd-report-body h2,
@@ -127,7 +170,7 @@
   font-size: 14px;
   font-weight: 600;
   margin: 14px 0 4px;
-  color: #1c1917;
+  color: var(--ink-primary);
 }
 
 .opd-report-body p {
@@ -149,35 +192,49 @@
 
 .opd-report-body th,
 .opd-report-body td {
-  border-top: 1px solid #e8e5df;
-  border-bottom: 1px solid #e8e5df;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
   padding: 6px 10px;
   text-align: left;
   vertical-align: top;
 }
 
 .opd-report-body th {
-  background-color: #f2f0ec;
+  background-color: var(--bg-subtle);
   font-size: 12px;
   font-weight: 600;
-  color: #57534e;
+  color: var(--ink-secondary);
 }
 
 .opd-report-body td:focus,
 .opd-report-body th:focus {
   outline: none;
-  box-shadow: inset 0 0 0 2px #1f5c58;
-  background-color: #edf4f3;
+  box-shadow: inset 0 0 0 2px var(--accent-primary);
+  background-color: var(--accent-soft);
 }
 
 .opd-report-body td[data-abnormal] {
-  color: #8e2420;
-  font-weight: 500;
-  background-color: rgba(250, 237, 236, 0.6);
+  color: var(--status-crit);
+  font-weight: 600;
+  background-color: var(--status-crit-bg);
+}
+
+.opd-report-body td[data-abnormal="high"]::after {
+  content: " H";
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.opd-report-body td[data-abnormal="low"]::after {
+  content: " L";
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .opd-paper-shadow {
-  box-shadow: 0 12px 32px -12px rgba(28, 25, 23, 0.14);
+  box-shadow: var(--shadow-lg);
 }
 
 .opd-login-texture {
@@ -274,8 +331,8 @@
   }
 
   .opd-print-sheet td[data-abnormal] {
-    color: #8e2420 !important;
-    font-weight: 600 !important;
+    color: #000000 !important;
+    font-weight: 700 !important;
     background-color: transparent !important;
   }
 }

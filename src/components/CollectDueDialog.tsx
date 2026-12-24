@@ -12,9 +12,11 @@ import {
 import { extractErrorMessage } from "../App";
 import { formatPaise } from "../lib/format";
 import { createIdempotencyKey } from "../lib/idempotency";
+import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -23,7 +25,7 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import { SegmentedControl } from "./ui/segmented-control";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 export function CollectDueDialog({
   bill,
@@ -116,9 +118,9 @@ export function CollectDueDialog({
           <DialogDescription>
             {bill && (
               <span className="tabular-nums">
-                <span className="opd-mono text-[12px]">{bill.billNo}</span> ·{" "}
+                <span className="opd-mono">{bill.billNo}</span> ·{" "}
                 {bill.patientSnapshot.fullName} · Remaining{" "}
-                <strong className="text-[#7C4A03]">
+                <strong className="text-warning">
                   {formatPaise(bill.duePaise)}
                 </strong>
               </span>
@@ -126,59 +128,67 @@ export function CollectDueDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="due-amount">Amount (₹)</Label>
-            <Input
-              id="due-amount"
-              type="text"
-              inputMode="decimal"
-              autoFocus
-              value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
-              className="text-right tabular-nums"
-              disabled={submitting || isOffline}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Payment mode</Label>
-            <SegmentedControl
-              ariaLabel="Payment mode"
-              fullWidth
-              size="sm"
-              value={paymentMode}
-              onChange={setPaymentMode}
-              disabled={submitting || isOffline}
-              options={PAYMENT_MODES.map((mode) => ({
-                value: mode,
-                label: PAYMENT_MODE_LABELS[mode],
-              }))}
-            />
-          </div>
-
-          {paymentMode !== "cash" && (
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={handleSubmit}
+          noValidate
+        >
+          <DialogBody className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="due-ref">Payment reference</Label>
+              <Label htmlFor="due-amount">Amount (₹)</Label>
               <Input
-                id="due-ref"
-                value={paymentRef}
-                onChange={(e) => setPaymentRef(e.target.value)}
-                placeholder="UPI ref / transaction ID"
-                className="tabular-nums"
+                id="due-amount"
+                type="text"
+                inputMode="decimal"
+                autoFocus
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                className="text-right tabular-nums"
                 disabled={submitting || isOffline}
               />
             </div>
-          )}
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
-            >
-              {error}
+            <div className="space-y-1.5">
+              <Label>Payment mode</Label>
+              <ToggleGroup
+                type="single"
+                size="sm"
+                aria-label="Payment mode"
+                value={paymentMode}
+                onValueChange={(next) => {
+                  if (next) setPaymentMode(next as PaymentModeValue);
+                }}
+                disabled={submitting || isOffline}
+                className="w-full"
+              >
+                {PAYMENT_MODES.map((mode) => (
+                  <ToggleGroupItem key={mode} value={mode} className="flex-1">
+                    {PAYMENT_MODE_LABELS[mode]}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
             </div>
-          )}
+
+            {paymentMode !== "cash" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="due-ref">Payment reference</Label>
+                <Input
+                  id="due-ref"
+                  value={paymentRef}
+                  onChange={(e) => setPaymentRef(e.target.value)}
+                  placeholder="UPI ref / transaction ID"
+                  className="tabular-nums"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+            )}
+
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </DialogBody>
 
           <DialogFooter>
             <Button

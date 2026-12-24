@@ -3,17 +3,18 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap transition-colors duration-[130ms] ease-[cubic-bezier(0.2,0,0,1)]",
+  "inline-flex items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-xs font-medium transition-colors duration-150",
   {
     variants: {
       variant: {
-        default: "border-[#E8E5DF] bg-[#F2F0EC] text-[#1C1917]",
-        secondary: "border-[#E8E5DF] bg-[#F2F0EC] text-[#57534E]",
-        outline: "border-[#E8E5DF] bg-white text-[#57534E]",
-        success: "border-[#CFE2D8] bg-[#ECF4F0] text-[#275A44]",
-        info: "border-[#CBDBE4] bg-[#ECF3F7] text-[#1E4E68]",
-        warning: "border-[#EAD6B4] bg-[#FAF3E6] text-[#7C4A03]",
-        destructive: "border-[#E8C5C3] bg-[#FAEDEC] text-[#8E2420]",
+        default: "border-border bg-muted text-foreground",
+        secondary: "border-border bg-muted text-secondary-foreground",
+        outline: "border-border bg-card text-secondary-foreground",
+        success: "border-success-border bg-success-bg text-success",
+        info: "border-info-border bg-info-bg text-info",
+        warning: "border-warning-border bg-warning-bg text-warning",
+        destructive:
+          "border-destructive-border bg-destructive-bg text-destructive-text",
       },
     },
     defaultVariants: {

@@ -5,16 +5,19 @@ import {
 } from "../lib/abnormalHighlight";
 import { sanitizeReportHtml } from "../lib/sanitizeHtml";
 import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
+import { Separator } from "./ui/separator";
 
 /**
- * Simple, dependency-free rich text editor supporting tables (for blood tests)
- * and structured narrative headings (for histopathology & ultrasound).
+ * Dependency-free rich text editor supporting tables and narrative headings.
+ * Toolbar stays pinned outside the scrollable editor surface when maxHeightClass is set.
  */
 export function SimpleRichEditor({
   value,
   onChange,
   readOnly = false,
-  minHeightClass = "min-h-[280px]",
+  minHeightClass = "min-h-72",
+  contentClassName,
   ariaLabel = "Report content",
   patientGender,
 }: {
@@ -22,6 +25,7 @@ export function SimpleRichEditor({
   onChange: (html: string) => void;
   readOnly?: boolean;
   minHeightClass?: string;
+  contentClassName?: string;
   ariaLabel?: string;
   patientGender?: "male" | "female" | "other";
 }) {
@@ -107,7 +111,6 @@ export function SimpleRichEditor({
     const cell = findEnclosingCell();
     if (!cell) return;
 
-    // Keep Ctrl+A / Cmd+A scoped to the active table cell instead of wiping the whole report.
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
       event.preventDefault();
       selectContents(cell);
@@ -118,14 +121,14 @@ export function SimpleRichEditor({
       const table = cell.closest("table");
       if (!table) return;
       event.preventDefault();
-      const cells = Array.from(table.querySelectorAll<HTMLTableCellElement>("td, th"));
+      const cells = Array.from(
+        table.querySelectorAll<HTMLTableCellElement>("td, th")
+      );
       const idx = cells.indexOf(cell);
       if (idx === -1) return;
 
       if (event.shiftKey) {
-        if (idx > 0) {
-          selectContents(cells[idx - 1]);
-        }
+        if (idx > 0) selectContents(cells[idx - 1]);
         return;
       }
 
@@ -134,7 +137,6 @@ export function SimpleRichEditor({
         return;
       }
 
-      // Tabbing past the final cell appends a new row and focuses its first cell.
       const tbody = table.querySelector("tbody") ?? table;
       const lastRow = tbody.querySelector("tr:last-child");
       const colCount = lastRow ? lastRow.children.length : 4;
@@ -152,7 +154,6 @@ export function SimpleRichEditor({
   function emitChange() {
     const el = editorRef.current;
     if (!el) return;
-    // Apply visual-only abnormal-value cue in the DOM, while keeping saved HTML clean.
     updateAbnormalHighlights(el, patientGender);
     const next = stripEditorVisualAttrs(el.innerHTML);
     lastExternalValue.current = next;
@@ -160,10 +161,10 @@ export function SimpleRichEditor({
   }
 
   return (
-    <div className="overflow-hidden rounded-[8px] border border-[#E8E5DF] bg-white">
+    <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
       {!readOnly && (
         <div
-          className="flex flex-wrap items-center gap-1 border-b border-[#E8E5DF] bg-[#F2F0EC] px-2.5 py-1.5"
+          className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-muted px-2.5 py-1.5"
           role="toolbar"
           aria-label="Formatting toolbar"
         >
@@ -176,11 +177,17 @@ export function SimpleRichEditor({
           <ToolbarButton label="Underline" onClick={() => exec("underline")}>
             <span className="underline">U</span>
           </ToolbarButton>
-          <span aria-hidden="true" className="mx-1 h-4 w-px bg-[#DDDAD0]" />
-          <ToolbarButton label="Heading" onClick={() => exec("formatBlock", "h3")}>
+          <Separator orientation="vertical" className="mx-1 h-4 bg-paper-border" />
+          <ToolbarButton
+            label="Heading"
+            onClick={() => exec("formatBlock", "h3")}
+          >
             H3
           </ToolbarButton>
-          <ToolbarButton label="Paragraph" onClick={() => exec("formatBlock", "p")}>
+          <ToolbarButton
+            label="Paragraph"
+            onClick={() => exec("formatBlock", "p")}
+          >
             P
           </ToolbarButton>
           <ToolbarButton
@@ -206,9 +213,10 @@ export function SimpleRichEditor({
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
         className={cn(
-          "opd-report-body p-5 focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_2px_#1F5C58]",
+          "opd-report-body p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
           minHeightClass,
-          readOnly && "bg-[#FCFBFA]"
+          readOnly && "bg-ledger",
+          contentClassName
         )}
       />
     </div>
@@ -225,15 +233,17 @@ function ToolbarButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="sm"
       title={label}
       aria-label={label}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className="h-7 rounded-[5px] px-2 text-[12px] font-medium text-[#57534E] transition-colors duration-[120ms] hover:bg-white hover:text-[#1C1917] cursor-pointer"
+      className="h-8 px-2 text-xs hover:bg-card"
     >
       {children}
-    </button>
+    </Button>
   );
 }
