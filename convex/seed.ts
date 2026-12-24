@@ -64,6 +64,174 @@ const SEED_PACKAGES: ReadonlyArray<{
   { code: "PKG-FULL", name: "Master Health Checkup", serviceCodes: ["CBC", "LFT", "KFT", "LIPID", "THYROID", "HBA1C", "URINE-RE", "ECG"], pricePaise: 320000, alias: "master full health checkup package" },
 ];
 
+const SEED_TEMPLATES: ReadonlyArray<{
+  code: string;
+  name: string;
+  department: ServiceDepartment;
+  serviceCode: string;
+  contentHtml: string;
+}> = [
+  {
+    code: "TPL-CBC",
+    name: "Complete Blood Count (CBC)",
+    department: "hematology",
+    serviceCode: "CBC",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Hemoglobin (Hb)</td><td></td><td>g/dL</td><td>M: 13.0 – 17.0 | F: 12.0 – 15.0</td></tr>
+<tr><td>Total Leukocyte Count (TLC / WBC)</td><td></td><td>/µL</td><td>4,000 – 11,000</td></tr>
+<tr><td>Red Blood Cell Count (RBC)</td><td></td><td>million/µL</td><td>M: 4.5 – 5.5 | F: 3.8 – 4.8</td></tr>
+<tr><td>Packed Cell Volume (PCV / HCT)</td><td></td><td>%</td><td>M: 40 – 50 | F: 36 – 46</td></tr>
+<tr><td>MCV</td><td></td><td>fL</td><td>83 – 101</td></tr>
+<tr><td>MCH</td><td></td><td>pg</td><td>27 – 32</td></tr>
+<tr><td>MCHC</td><td></td><td>g/dL</td><td>31.5 – 34.5</td></tr>
+<tr><td>Platelet Count</td><td></td><td>/µL</td><td>1,50,000 – 4,10,000</td></tr>
+<tr><td>Neutrophils</td><td></td><td>%</td><td>40 – 80</td></tr>
+<tr><td>Lymphocytes</td><td></td><td>%</td><td>20 – 40</td></tr>
+<tr><td>Monocytes</td><td></td><td>%</td><td>2 – 10</td></tr>
+<tr><td>Eosinophils</td><td></td><td>%</td><td>1 – 6</td></tr>
+<tr><td>Basophils</td><td></td><td>%</td><td>0 – 2</td></tr>
+</tbody>
+</table>
+<p><em>Method: Automated Hematology Analyzer (EDTA Whole Blood)</em></p>`,
+  },
+  {
+    code: "TPL-LFT",
+    name: "Liver Function Test (LFT)",
+    department: "biochemistry",
+    serviceCode: "LFT",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Total Bilirubin</td><td></td><td>mg/dL</td><td>0.2 – 1.2</td></tr>
+<tr><td>Direct (Conjugated) Bilirubin</td><td></td><td>mg/dL</td><td>0.0 – 0.3</td></tr>
+<tr><td>Indirect Bilirubin</td><td></td><td>mg/dL</td><td>0.2 – 0.9</td></tr>
+<tr><td>SGOT (AST)</td><td></td><td>U/L</td><td>Up to 40</td></tr>
+<tr><td>SGPT (ALT)</td><td></td><td>U/L</td><td>Up to 41</td></tr>
+<tr><td>Alkaline Phosphatase (ALP)</td><td></td><td>U/L</td><td>40 – 130</td></tr>
+<tr><td>Total Protein</td><td></td><td>g/dL</td><td>6.4 – 8.3</td></tr>
+<tr><td>Serum Albumin</td><td></td><td>g/dL</td><td>3.5 – 5.2</td></tr>
+<tr><td>Serum Globulin</td><td></td><td>g/dL</td><td>2.0 – 3.5</td></tr>
+<tr><td>A/G Ratio</td><td></td><td>ratio</td><td>1.1 – 2.2</td></tr>
+</tbody>
+</table>`,
+  },
+  {
+    code: "TPL-KFT",
+    name: "Kidney Function Test (KFT)",
+    department: "biochemistry",
+    serviceCode: "KFT",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Blood Urea</td><td></td><td>mg/dL</td><td>15 – 45</td></tr>
+<tr><td>Blood Urea Nitrogen (BUN)</td><td></td><td>mg/dL</td><td>7 – 20</td></tr>
+<tr><td>Serum Creatinine</td><td></td><td>mg/dL</td><td>M: 0.7 – 1.3 | F: 0.6 – 1.1</td></tr>
+<tr><td>Serum Uric Acid</td><td></td><td>mg/dL</td><td>M: 3.5 – 7.2 | F: 2.6 – 6.0</td></tr>
+<tr><td>Serum Sodium (Na+)</td><td></td><td>mmol/L</td><td>136 – 145</td></tr>
+<tr><td>Serum Potassium (K+)</td><td></td><td>mmol/L</td><td>3.5 – 5.1</td></tr>
+</tbody>
+</table>`,
+  },
+  {
+    code: "TPL-LIPID",
+    name: "Lipid Profile",
+    department: "biochemistry",
+    serviceCode: "LIPID",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Desirable Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Total Cholesterol</td><td></td><td>mg/dL</td><td>&lt; 200</td></tr>
+<tr><td>Serum Triglycerides</td><td></td><td>mg/dL</td><td>&lt; 150</td></tr>
+<tr><td>HDL Cholesterol</td><td></td><td>mg/dL</td><td>&gt; 40 (M) | &gt; 50 (F)</td></tr>
+<tr><td>LDL Cholesterol</td><td></td><td>mg/dL</td><td>&lt; 100 (Optimal)</td></tr>
+<tr><td>VLDL Cholesterol</td><td></td><td>mg/dL</td><td>&lt; 30</td></tr>
+<tr><td>Total Cholesterol / HDL Ratio</td><td></td><td>ratio</td><td>&lt; 4.5</td></tr>
+</tbody>
+</table>`,
+  },
+  {
+    code: "TPL-THYROID",
+    name: "Thyroid Profile (T3, T4, TSH)",
+    department: "biochemistry",
+    serviceCode: "THYROID",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Total T3</td><td></td><td>ng/mL</td><td>0.8 – 2.0</td></tr>
+<tr><td>Total T4</td><td></td><td>µg/dL</td><td>5.1 – 14.1</td></tr>
+<tr><td>TSH (Ultrasensitive)</td><td></td><td>µIU/mL</td><td>0.27 – 4.20</td></tr>
+</tbody>
+</table>`,
+  },
+  {
+    code: "TPL-URINE",
+    name: "Urine Routine & Microscopy",
+    department: "microbiology",
+    serviceCode: "URINE-RE",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Reference</th></tr></thead>
+<tbody>
+<tr><td>Colour / Appearance</td><td>Pale Yellow / Clear</td><td>Pale Yellow / Clear</td></tr>
+<tr><td>Specific Gravity</td><td></td><td>1.005 – 1.030</td></tr>
+<tr><td>pH</td><td></td><td>5.0 – 8.0</td></tr>
+<tr><td>Urine Protein (Albumin)</td><td>Nil</td><td>Nil</td></tr>
+<tr><td>Urine Glucose (Sugar)</td><td>Nil</td><td>Nil</td></tr>
+<tr><td>Ketone Bodies</td><td>Nil</td><td>Nil</td></tr>
+<tr><td>Pus Cells (WBC)</td><td>/hpf</td><td>0 – 5 /hpf</td></tr>
+<tr><td>Red Blood Cells (RBC)</td><td>/hpf</td><td>0 – 2 /hpf</td></tr>
+<tr><td>Epithelial Cells</td><td>/hpf</td><td>0 – 5 /hpf</td></tr>
+<tr><td>Casts / Crystals</td><td>Absent</td><td>Absent</td></tr>
+</tbody>
+</table>`,
+  },
+  {
+    code: "TPL-HISTO-SM",
+    name: "Histopathology Biopsy (Small Specimen)",
+    department: "histopathology",
+    serviceCode: "HISTO-SM",
+    contentHtml: `<h3>Specimen</h3>
+<p>[Enter specimen received in 10% buffered formalin]</p>
+<h3>Gross Findings</h3>
+<p>[Describe dimensions, external surface, cut surface, and wall thickness]</p>
+<h3>Section</h3>
+<p>[Representative sections submitted for routine paraffin processing and H&amp;E staining]</p>
+<h3>Microscopic Findings</h3>
+<p>[Describe mucosal architecture, inflammatory infiltrate, cellular atypia, or margins]</p>
+<h3>Diagnosis</h3>
+<p><strong>[FINAL HISTOPATHOLOGICAL DIAGNOSIS]</strong></p>`,
+  },
+  {
+    code: "TPL-USG-ABD",
+    name: "USG Whole Abdomen",
+    department: "radiology",
+    serviceCode: "USG-ABD",
+    contentHtml: `<p><strong>Liver:</strong> Normal in size and echotexture. No focal lesion seen. Intrahepatic biliary radicles are not dilated.</p>
+<p><strong>Gall Bladder:</strong> Normally distended with normal wall thickness. No calculus or mass lesion seen.</p>
+<p><strong>Common Bile Duct &amp; Portal Vein:</strong> Normal in calibre.</p>
+<p><strong>Pancreas &amp; Spleen:</strong> Normal in size and echotexture. No focal lesion.</p>
+<p><strong>Kidneys:</strong> Both kidneys are normal in size, shape, and echotexture with preserved corticomedullary differentiation. No calculus or hydronephrosis.</p>
+<p><strong>Urinary Bladder:</strong> Well distended with normal wall thickness. No intraluminal calculus or mass.</p>
+<p><strong>Peritoneum:</strong> No free fluid seen in the peritoneal cavity.</p>
+<h3>Impression</h3>
+<p><strong>Normal sonographic study of the whole abdomen.</strong></p>`,
+  },
+  {
+    code: "TPL-CXR-PA",
+    name: "Digital X-Ray Chest PA",
+    department: "radiology",
+    serviceCode: "CXR-PA",
+    contentHtml: `<p><strong>Lung Fields:</strong> Both lung fields are clear. No focal consolidation, collapse, or mass lesion seen.</p>
+<p><strong>Hila &amp; Mediastinum:</strong> Trachea is central. Mediastinal and hilar contours appear normal.</p>
+<p><strong>Heart:</strong> Cardiothoracic ratio is within normal limits.</p>
+<p><strong>Pleura &amp; Diaphragm:</strong> Both domes of diaphragm are smooth. Costophrenic angles are clear.</p>
+<p><strong>Bony Cage:</strong> Visualized ribs and thoracic spine appear normal.</p>
+<h3>Impression</h3>
+<p><strong>No significant radiographic abnormality detected.</strong></p>`,
+  },
+];
+
 /**
  * Seeds fake admin, reception, lab, and doctor users idempotently.
  */
@@ -107,7 +275,7 @@ export const seedInitialUsers = internalMutation({
         continue;
       }
 
-      await createStaffAccount(ctx, {
+      const userId = await createStaffAccount(ctx, {
         name: user.name,
         username: user.username,
         password,
@@ -115,6 +283,13 @@ export const seedInitialUsers = internalMutation({
         actorName: "System (seed)",
         via: "seed_script",
       });
+
+      if (user.role === "doctor") {
+        await ctx.db.patch("users", userId, {
+          qualification: "MBBS, MD (Pathology)",
+          registrationNo: "AMC-PROTOTYPE-001",
+        });
+      }
 
       results.push({
         username: user.username,
@@ -205,5 +380,45 @@ export const seedCatalog = internalMutation({
       packagesCreated,
       packagesSkipped,
     };
+  },
+});
+
+/**
+ * Seeds the 9 fake clinical report templates idempotently.
+ */
+export const seedTemplates = internalMutation({
+  args: {},
+  returns: v.object({
+    created: v.number(),
+    skipped: v.number(),
+  }),
+  handler: async (ctx) => {
+    const now = Date.now();
+    let created = 0;
+    let skipped = 0;
+
+    for (const tpl of SEED_TEMPLATES) {
+      const existing = await ctx.db
+        .query("reportTemplates")
+        .withIndex("by_code", (q) => q.eq("code", tpl.code))
+        .unique();
+      if (existing !== null) {
+        skipped += 1;
+        continue;
+      }
+      await ctx.db.insert("reportTemplates", {
+        code: tpl.code,
+        name: tpl.name,
+        department: tpl.department,
+        serviceCode: tpl.serviceCode,
+        contentHtml: tpl.contentHtml,
+        isActive: true,
+        version: 1,
+        updatedAt: now,
+      });
+      created += 1;
+    }
+
+    return { created, skipped };
   },
 });

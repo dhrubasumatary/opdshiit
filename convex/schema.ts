@@ -69,6 +69,8 @@ export default defineSchema({
     username: v.string(),
     role: userRoleValidator,
     isActive: v.boolean(),
+    qualification: v.optional(v.string()),
+    registrationNo: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -95,6 +97,7 @@ export default defineSchema({
         billNo: v.optional(v.string()),
         labNo: v.optional(v.string()),
         serviceCode: v.optional(v.string()),
+        templateCode: v.optional(v.string()),
         amountPaise: v.optional(v.number()),
         reason: v.optional(v.string()),
       })
@@ -313,4 +316,38 @@ export default defineSchema({
       "createdAt",
     ])
     .index("by_patient_createdAt", ["patientId", "createdAt"]),
+
+  // ---- Step 5: Report Templates & Immutable Report Versions ----
+  reportTemplates: defineTable({
+    code: v.string(),
+    name: v.string(),
+    department: serviceDepartmentValidator,
+    serviceCode: v.optional(v.string()),
+    contentHtml: v.string(),
+    isActive: v.boolean(),
+    version: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_active_dept", ["isActive", "department"])
+    .index("by_serviceCode", ["serviceCode", "isActive"]),
+
+  reportVersions: defineTable({
+    orderId: v.id("orders"),
+    versionNumber: v.number(),
+    previousVersionId: v.optional(v.id("reportVersions")),
+    status: v.union(v.literal("draft"), v.literal("signed_off")),
+    isAmendment: v.boolean(),
+    amendmentReason: v.optional(v.string()),
+    templateCode: v.optional(v.string()),
+    contentHtml: v.string(),
+    enteredBy: v.id("users"),
+    enteredByName: v.string(),
+    enteredAt: v.number(),
+    signedOffBy: v.optional(v.id("users")),
+    signedOffByName: v.optional(v.string()),
+    signedOffQualification: v.optional(v.string()),
+    signedOffRegistrationNo: v.optional(v.string()),
+    signedOffAt: v.optional(v.number()),
+  }).index("by_order_version", ["orderId", "versionNumber"]),
 });

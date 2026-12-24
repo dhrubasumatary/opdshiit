@@ -126,6 +126,12 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
         return "Order was not found.";
       case "INVALID_ORDER_TRANSITION":
         return "This order cannot move to that status.";
+      case "TEMPLATE_CODE_TAKEN":
+        return "A template with that code already exists.";
+      case "TEMPLATE_NOT_FOUND":
+        return "Template was not found.";
+      case "REPORT_NOT_FOUND":
+        return "Report version was not found.";
       case "VERSION_CONFLICT":
         return "This record was updated by someone else. Reload and try again.";
       default:
@@ -168,7 +174,7 @@ export default function App() {
       <Route
         path="/result-entry"
         element={
-          <ProtectedRoute screen="resultEntry">
+          <ProtectedRoute screen="resultEntry" bleed>
             <ResultEntryPage />
           </ProtectedRoute>
         }

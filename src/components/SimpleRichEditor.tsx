@@ -1,0 +1,147 @@
+import { useEffect, useRef } from "react";
+import { sanitizeReportHtml } from "../lib/sanitizeHtml";
+import { cn } from "../lib/utils";
+
+/**
+ * Simple, dependency-free rich text editor supporting tables (for blood tests)
+ * and structured narrative headings (for histopathology & ultrasound).
+ */
+export function SimpleRichEditor({
+  value,
+  onChange,
+  readOnly = false,
+  minHeightClass = "min-h-[280px]",
+  ariaLabel = "Report content",
+}: {
+  value: string;
+  onChange: (html: string) => void;
+  readOnly?: boolean;
+  minHeightClass?: string;
+  ariaLabel?: string;
+}) {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const lastExternalValue = useRef<string>(value);
+
+  useEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    const sanitized = sanitizeReportHtml(value);
+    if (el.innerHTML !== sanitized && value !== lastExternalValue.current) {
+      el.innerHTML = sanitized;
+      lastExternalValue.current = value;
+    } else if (el.innerHTML === "" && sanitized !== "") {
+      el.innerHTML = sanitized;
+      lastExternalValue.current = value;
+    }
+  }, [value]);
+
+  function exec(command: string, commandValue?: string) {
+    if (readOnly) return;
+    editorRef.current?.focus();
+    document.execCommand(command, false, commandValue);
+    emitChange();
+  }
+
+  function insertTableRow() {
+    if (readOnly || !editorRef.current) return;
+    const table = editorRef.current.querySelector("table tbody, table");
+    if (!table) {
+      exec(
+        "insertHTML",
+        "<table><thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Reference</th></tr></thead><tbody><tr><td></td><td></td><td></td><td></td></tr></tbody></table>"
+      );
+      return;
+    }
+    const lastRow = table.querySelector("tr:last-child");
+    const colCount = lastRow ? lastRow.children.length : 4;
+    const tr = document.createElement("tr");
+    for (let i = 0; i < colCount; i++) {
+      tr.appendChild(document.createElement("td"));
+    }
+    table.appendChild(tr);
+    emitChange();
+  }
+
+  function emitChange() {
+    const el = editorRef.current;
+    if (!el) return;
+    const next = el.innerHTML;
+    lastExternalValue.current = next;
+    onChange(next);
+  }
+
+  return (
+    <div className="overflow-hidden rounded-[6px] border border-[#BFCAD0] bg-white">
+      {!readOnly && (
+        <div
+          className="flex flex-wrap items-center gap-1 border-b border-[#DCE2E6] bg-[#F7F9FA] px-2 py-1.5"
+          role="toolbar"
+          aria-label="Formatting toolbar"
+        >
+          <ToolbarButton label="Bold" onClick={() => exec("bold")}>
+            <strong>B</strong>
+          </ToolbarButton>
+          <ToolbarButton label="Italic" onClick={() => exec("italic")}>
+            <em>I</em>
+          </ToolbarButton>
+          <ToolbarButton label="Underline" onClick={() => exec("underline")}>
+            <span className="underline">U</span>
+          </ToolbarButton>
+          <ToolbarButton label="Heading" onClick={() => exec("formatBlock", "h3")}>
+            H3
+          </ToolbarButton>
+          <ToolbarButton label="Paragraph" onClick={() => exec("formatBlock", "p")}>
+            P
+          </ToolbarButton>
+          <ToolbarButton
+            label="Bullet list"
+            onClick={() => exec("insertUnorderedList")}
+          >
+            List
+          </ToolbarButton>
+          <ToolbarButton label="Add table row" onClick={insertTableRow}>
+            + Row
+          </ToolbarButton>
+        </div>
+      )}
+
+      <div
+        ref={editorRef}
+        contentEditable={!readOnly}
+        suppressContentEditableWarning
+        aria-label={ariaLabel}
+        role="textbox"
+        aria-multiline="true"
+        onInput={emitChange}
+        className={cn(
+          "opd-report-body p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B5D6B]",
+          minHeightClass,
+          readOnly && "bg-[#F7F9FA]"
+        )}
+      />
+    </div>
+  );
+}
+
+function ToolbarButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className="h-7 rounded-[4px] px-2 text-[13px] font-medium text-[#43535B] transition-colors duration-[120ms] hover:bg-[#EEF2F5] hover:text-[#111C21] cursor-pointer"
+    >
+      {children}
+    </button>
+  );
+}

@@ -20,6 +20,7 @@ export async function recordAuditLog(
       billNo?: string;
       labNo?: string;
       serviceCode?: string;
+      templateCode?: string;
       amountPaise?: number;
       reason?: string;
     };

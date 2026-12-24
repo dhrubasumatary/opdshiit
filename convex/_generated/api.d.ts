@@ -16,13 +16,16 @@ import type * as lib_auth from "../lib/auth.js";
 import type * as lib_constants from "../lib/constants.js";
 import type * as lib_counters from "../lib/counters.js";
 import type * as lib_dates from "../lib/dates.js";
+import type * as lib_html from "../lib/html.js";
 import type * as lib_money from "../lib/money.js";
 import type * as lib_sequences from "../lib/sequences.js";
 import type * as orders from "../orders.js";
 import type * as packages from "../packages.js";
 import type * as patients from "../patients.js";
+import type * as reports from "../reports.js";
 import type * as seed from "../seed.js";
 import type * as services from "../services.js";
+import type * as templates from "../templates.js";
 import type * as users from "../users.js";
 
 import type {
@@ -40,13 +43,16 @@ declare const fullApi: ApiFromModules<{
   "lib/constants": typeof lib_constants;
   "lib/counters": typeof lib_counters;
   "lib/dates": typeof lib_dates;
+  "lib/html": typeof lib_html;
   "lib/money": typeof lib_money;
   "lib/sequences": typeof lib_sequences;
   orders: typeof orders;
   packages: typeof packages;
   patients: typeof patients;
+  reports: typeof reports;
   seed: typeof seed;
   services: typeof services;
+  templates: typeof templates;
   users: typeof users;
 }>;
 
