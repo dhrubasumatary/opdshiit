@@ -39,6 +39,32 @@ export const PAYMENT_MODE_LABELS: Record<PaymentModeValue, string> = {
   split: "Split",
 };
 
+export const ORDER_STATUSES = [
+  "pending_sample",
+  "sample_collected",
+  "draft_entered",
+  "signed_off",
+  "cancelled",
+] as const;
+export type OrderStatusValue = (typeof ORDER_STATUSES)[number];
+
+export const ORDER_STATUS_LABELS: Record<OrderStatusValue, string> = {
+  pending_sample: "Pending sample",
+  sample_collected: "Collected",
+  draft_entered: "Draft",
+  signed_off: "Signed",
+  cancelled: "Cancelled",
+};
+
+export const WORKLIST_DEPARTMENTS = [
+  "hematology",
+  "biochemistry",
+  "microbiology",
+  "histopathology",
+  "radiology",
+  "procedure",
+] as const satisfies readonly ServiceDepartmentValue[];
+
 export const SCREEN_ACCESS = {
   frontDesk: ["reception", "admin"],
   worklist: ["lab", "doctor", "admin"],

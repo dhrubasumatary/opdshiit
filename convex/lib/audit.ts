@@ -18,6 +18,7 @@ export async function recordAuditLog(
       via?: string;
       uhid?: string;
       billNo?: string;
+      labNo?: string;
       serviceCode?: string;
       amountPaise?: number;
       reason?: string;

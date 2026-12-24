@@ -47,6 +47,21 @@ export type ServiceDepartment =
   | "radiology"
   | "procedure";
 
+export const orderStatusValidator = v.union(
+  v.literal("pending_sample"),
+  v.literal("sample_collected"),
+  v.literal("draft_entered"),
+  v.literal("signed_off"),
+  v.literal("cancelled")
+);
+
+export type OrderStatus =
+  | "pending_sample"
+  | "sample_collected"
+  | "draft_entered"
+  | "signed_off"
+  | "cancelled";
+
 export default defineSchema({
   // ---- Step 1: Staff & Audit ----
   users: defineTable({
@@ -78,6 +93,7 @@ export default defineSchema({
         via: v.optional(v.string()),
         uhid: v.optional(v.string()),
         billNo: v.optional(v.string()),
+        labNo: v.optional(v.string()),
         serviceCode: v.optional(v.string()),
         amountPaise: v.optional(v.number()),
         reason: v.optional(v.string()),
@@ -252,4 +268,49 @@ export default defineSchema({
     }),
     updatedAt: v.number(),
   }).index("by_businessDate", ["businessDate"]),
+
+  // ---- Step 4: Orders & Sample Collection ----
+  orders: defineTable({
+    billId: v.id("bills"),
+    billNo: v.string(),
+    labNo: v.string(),
+    caseNo: v.optional(v.string()),
+    patientId: v.id("patients"),
+    patientSnapshot: v.object({
+      uhid: v.string(),
+      fullName: v.string(),
+      ageLabel: v.string(),
+      gender: patientGenderValidator,
+      mobile: v.string(),
+      referredBy: v.string(),
+    }),
+    serviceId: v.id("services"),
+    serviceCode: v.string(),
+    serviceName: v.string(),
+    department: serviceDepartmentValidator,
+    sampleType: v.optional(v.string()),
+    businessDate: v.string(), // IST YYYY-MM-DD
+    status: orderStatusValidator,
+    sampleCollectedAt: v.optional(v.number()),
+    sampleCollectedBy: v.optional(v.id("users")),
+    sampleCollectedByName: v.optional(v.string()),
+    signedOffAt: v.optional(v.number()),
+    signedOffBy: v.optional(v.id("users")),
+    signedOffByName: v.optional(v.string()),
+    version: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_billId", ["billId"])
+    .index("by_labNo", ["labNo"])
+    .index("by_businessDate", ["businessDate", "createdAt"])
+    .index("by_businessDate_status", ["businessDate", "status", "createdAt"])
+    .index("by_businessDate_dept", ["businessDate", "department", "createdAt"])
+    .index("by_businessDate_dept_status", [
+      "businessDate",
+      "department",
+      "status",
+      "createdAt",
+    ])
+    .index("by_patient_createdAt", ["patientId", "createdAt"]),
 });

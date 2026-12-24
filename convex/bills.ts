@@ -1,5 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { recordAuditLog } from "./lib/audit";
 import { requireRole } from "./lib/auth";
@@ -8,7 +9,7 @@ import { applyDailyCounterDelta } from "./lib/counters";
 import { compactDateKey, toIstBusinessDate } from "./lib/dates";
 import { assertNonNegativePaise, computeLineAmounts } from "./lib/money";
 import { formatBillNo, formatLabNo, nextSequence } from "./lib/sequences";
-import { paymentModeValidator } from "./schema";
+import { paymentModeValidator, type ServiceDepartment } from "./schema";
 
 const FRONT_DESK_ROLES = ["reception", "admin"] as const;
 const BILL_VIEW_ROLES = ["reception", "lab", "doctor", "admin"] as const;
@@ -53,9 +54,10 @@ export const getDailyCounter = query({
 
 /**
  * Creates an OPD bill atomically:
- * - Checks idempotency key BEFORE allocating sequence numbers
+ * - Checks idempotency key BEFORE allocating sequence numbers or spawning orders
  * - Recomputes every line price strictly from server `services`/`packages` docs
  * - Generates `BILL-YYYYMMDD-NNNN` and conditional `LAB-YYYYMMDD-NNN`
+ * - Spawns 1 `orders` row per reportable service (expanding packages) sharing `labNo`
  * - Updates `patients.duesPaise`, O(1) `dailyCounters`, and `auditLogs`
  */
 export const create = mutation({
@@ -91,6 +93,7 @@ export const create = mutation({
       throw new ConvexError("Missing idempotencyKey.");
     }
 
+    // 1. Idempotency check BEFORE sequence allocation and order spawning.
     const existing = await ctx.db
       .query("bills")
       .withIndex("by_idempotencyKey", (q) => q.eq("idempotencyKey", idemKey))
@@ -128,9 +131,16 @@ export const create = mutation({
       includedServices?: Array<{ code: string; name: string }>;
     }> = [];
 
+    const orderSpecs: Array<{
+      serviceId: Id<"services">;
+      serviceCode: string;
+      serviceName: string;
+      department: ServiceDepartment;
+      sampleType?: string;
+    }> = [];
+
     let grossPaise = 0;
     let totalLineDiscountPaise = 0;
-    let hasReportableItem = false;
 
     for (const item of args.items) {
       if (item.kind === "service") {
@@ -149,7 +159,13 @@ export const create = mutation({
         grossPaise += amounts.lineGrossPaise;
         totalLineDiscountPaise += amounts.lineDiscountPaise;
         if (service.requiresReport) {
-          hasReportableItem = true;
+          orderSpecs.push({
+            serviceId: service._id,
+            serviceCode: service.code,
+            serviceName: service.name,
+            department: service.department,
+            sampleType: service.sampleType,
+          });
         }
         resolvedItems.push({
           kind: "service",
@@ -173,14 +189,24 @@ export const create = mutation({
         const includedDocs = await Promise.all(
           pkg.serviceIds.map((sid) => ctx.db.get("services", sid))
         );
-        const includedServices = includedDocs
-          .filter((doc): doc is NonNullable<typeof doc> => doc !== null)
-          .map((doc) => ({ code: doc.code, name: doc.name }));
-        const pkgRequiresReport = includedDocs.some(
-          (doc) => doc !== null && doc.requiresReport
+        const presentDocs = includedDocs.filter(
+          (doc): doc is NonNullable<typeof doc> => doc !== null
         );
-        if (pkgRequiresReport) {
-          hasReportableItem = true;
+        const includedServices = presentDocs.map((doc) => ({
+          code: doc.code,
+          name: doc.name,
+        }));
+        const pkgRequiresReport = presentDocs.some((doc) => doc.requiresReport);
+        for (const doc of presentDocs) {
+          if (doc.requiresReport) {
+            orderSpecs.push({
+              serviceId: doc._id,
+              serviceCode: doc.code,
+              serviceName: doc.name,
+              department: doc.department,
+              sampleType: doc.sampleType,
+            });
+          }
         }
         const amounts = computeLineAmounts(
           pkg.pricePaise,
@@ -236,11 +262,12 @@ export const create = mutation({
     const billNo = formatBillNo(dateKey, billSeq);
 
     let labNo: string | undefined;
-    if (hasReportableItem) {
+    if (orderSpecs.length > 0) {
       const labSeq = await nextSequence(ctx, `LAB:${dateKey}`);
       labNo = formatLabNo(dateKey, labSeq);
     }
 
+    const ageLabel = formatPatientAgeLabel(patient);
     const billId = await ctx.db.insert("bills", {
       billNo,
       labNo,
@@ -249,7 +276,7 @@ export const create = mutation({
         uhid: patient.uhid,
         fullName: patient.fullName,
         mobile: patient.mobile,
-        ageLabel: formatPatientAgeLabel(patient),
+        ageLabel,
         gender: patient.gender,
       },
       businessDate,
@@ -274,6 +301,36 @@ export const create = mutation({
       createdAt: now,
       updatedAt: now,
     });
+
+    // 2. Spawn 1 pending_sample order per reportable service (sharing labNo).
+    if (labNo !== undefined) {
+      for (const spec of orderSpecs) {
+        await ctx.db.insert("orders", {
+          billId,
+          billNo,
+          labNo,
+          patientId: patient._id,
+          patientSnapshot: {
+            uhid: patient.uhid,
+            fullName: patient.fullName,
+            ageLabel,
+            gender: patient.gender,
+            mobile: patient.mobile,
+            referredBy: patient.referredBy,
+          },
+          serviceId: spec.serviceId,
+          serviceCode: spec.serviceCode,
+          serviceName: spec.serviceName,
+          department: spec.department,
+          sampleType: spec.sampleType,
+          businessDate,
+          status: "pending_sample",
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
 
     if (duePaise > 0) {
       await ctx.db.patch("patients", patient._id, {
@@ -302,10 +359,11 @@ export const create = mutation({
       action: "bill.created",
       targetTable: "bills",
       targetId: billId,
-      summary: `Created bill ${billNo} for ${patient.fullName} (${patient.uhid})`,
+      summary: `Created bill ${billNo} for ${patient.fullName} (${patient.uhid})${labNo ? ` · ${orderSpecs.length} order${orderSpecs.length === 1 ? "" : "s"}` : ""}`,
       metadata: {
         uhid: patient.uhid,
         billNo,
+        labNo,
         amountPaise: netPaise,
         via: "front_desk",
       },
@@ -316,7 +374,8 @@ export const create = mutation({
 });
 
 /**
- * Soft-cancels a bill (Rule 7: never delete bills) and reverses patient dues + dailyCounters.
+ * Soft-cancels a bill (Rule 7: never delete bills), cancels linked non-signed orders,
+ * and reverses patient dues + dailyCounters.
  */
 export const cancel = mutation({
   args: {
@@ -342,6 +401,16 @@ export const cancel = mutation({
       throw new ConvexError("BILL_ALREADY_CANCELLED");
     }
 
+    // Check linked orders before mutating anything.
+    const linkedOrders = await ctx.db
+      .query("orders")
+      .withIndex("by_billId", (q) => q.eq("billId", billId))
+      .take(100);
+
+    if (linkedOrders.some((order) => order.status === "signed_off")) {
+      throw new ConvexError("CANNOT_CANCEL_SIGNED_BILL");
+    }
+
     const now = Date.now();
     await ctx.db.patch("bills", billId, {
       status: "cancelled",
@@ -351,6 +420,18 @@ export const cancel = mutation({
       version: bill.version + 1,
       updatedAt: now,
     });
+
+    let cancelledOrders = 0;
+    for (const order of linkedOrders) {
+      if (order.status !== "cancelled") {
+        await ctx.db.patch("orders", order._id, {
+          status: "cancelled",
+          version: order.version + 1,
+          updatedAt: now,
+        });
+        cancelledOrders += 1;
+      }
+    }
 
     if (bill.duePaise > 0) {
       const patient = await ctx.db.get("patients", bill.patientId);
@@ -382,16 +463,17 @@ export const cancel = mutation({
       action: "bill.cancelled",
       targetTable: "bills",
       targetId: billId,
-      summary: `Cancelled bill ${bill.billNo}: ${trimmedReason}`,
+      summary: `Cancelled bill ${bill.billNo} (${cancelledOrders} order${cancelledOrders === 1 ? "" : "s"} cancelled): ${trimmedReason}`,
       metadata: {
         uhid: bill.patientSnapshot.uhid,
         billNo: bill.billNo,
+        labNo: bill.labNo,
         amountPaise: bill.netPaise,
         reason: trimmedReason,
         via: "front_desk",
       },
     });
 
-    return { cancelled: true };
+    return { cancelled: true, cancelledOrders };
   },
 });

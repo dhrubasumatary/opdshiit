@@ -120,6 +120,12 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
         return "Bill record was not found.";
       case "BILL_ALREADY_CANCELLED":
         return "This bill has already been cancelled.";
+      case "CANNOT_CANCEL_SIGNED_BILL":
+        return "Cannot cancel a bill with a signed-off report.";
+      case "ORDER_NOT_FOUND":
+        return "Order was not found.";
+      case "INVALID_ORDER_TRANSITION":
+        return "This order cannot move to that status.";
       case "VERSION_CONFLICT":
         return "This record was updated by someone else. Reload and try again.";
       default:
