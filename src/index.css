@@ -167,26 +167,28 @@
 .opd-report-body h2,
 .opd-report-body h3,
 .opd-report-body h4 {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   margin: 14px 0 4px;
   color: var(--ink-primary);
 }
 
 .opd-report-body p {
-  margin: 0 0 6px;
+  margin: 0 0 5px;
 }
 
 .opd-report-body ul,
 .opd-report-body ol {
   margin: 4px 0 8px;
-  padding-left: 20px;
+  padding-left: 18px;
 }
 
 .opd-report-body table {
   width: 100%;
   border-collapse: collapse;
-  margin: 6px 0 10px;
+  margin: 4px 0 10px;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -194,7 +196,7 @@
 .opd-report-body td {
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 6px 10px;
+  padding: 5px 8px;
   text-align: left;
   vertical-align: top;
 }
@@ -221,20 +223,242 @@
 
 .opd-report-body td[data-abnormal="high"]::after {
   content: " H";
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
 }
 
 .opd-report-body td[data-abnormal="low"]::after {
   content: " L";
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
 }
 
+/* ===== Authentic Clinical Document & Receipt Styles (Preview + Print) ===== */
 .opd-paper-shadow {
   box-shadow: var(--shadow-lg);
+}
+
+.opd-doc-report {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: #111111;
+  background: #ffffff;
+  width: 100%;
+  max-width: 210mm;
+  margin: 0 auto;
+  padding: 12mm;
+  position: relative;
+}
+
+.opd-doc-report-body {
+  font-size: 9.5pt;
+  line-height: 1.38;
+  color: #111111;
+}
+
+.opd-doc-report-body h2,
+.opd-doc-report-body h3,
+.opd-doc-report-body h4 {
+  font-size: 9pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 12pt 0 3pt;
+  padding-bottom: 2pt;
+  border-bottom: 0.5pt solid #b5b5b5;
+  color: #000000;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.opd-doc-report-body p {
+  margin: 0 0 4pt;
+}
+
+.opd-doc-report-body ul,
+.opd-doc-report-body ol {
+  margin: 3pt 0 6pt;
+  padding-left: 16pt;
+}
+
+.opd-doc-report-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4pt 0 8pt;
+  font-size: 8.75pt;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.opd-doc-report-body thead {
+  display: table-header-group;
+}
+
+.opd-doc-report-body th {
+  border-top: 1pt solid #111111;
+  border-bottom: 1pt solid #111111;
+  background: #f5f5f5;
+  padding: 4pt 6pt;
+  font-size: 7.75pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  color: #111111;
+}
+
+.opd-doc-report-body td {
+  border-bottom: 0.5pt solid #d4d4d4;
+  padding: 3.5pt 6pt;
+  vertical-align: top;
+  text-align: left;
+}
+
+/* Align numeric result column crisply in 4-col pathology tables */
+.opd-doc-report-body th:nth-child(2),
+.opd-doc-report-body td:nth-child(2) {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.opd-doc-report-body td[data-abnormal] {
+  color: #000000;
+  font-weight: 700;
+  background-color: transparent;
+}
+
+.opd-doc-report-body td[data-abnormal="high"]::after {
+  content: "  H";
+  font-size: 7.5pt;
+  font-weight: 700;
+  color: #8e2420;
+}
+
+.opd-doc-report-body td[data-abnormal="low"]::after {
+  content: "  L";
+  font-size: 7.5pt;
+  font-weight: 700;
+  color: #8e2420;
+}
+
+.opd-doc-packet-frame {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.opd-doc-packet-frame > thead {
+  display: table-header-group;
+}
+
+.opd-doc-packet-frame > tfoot {
+  display: table-footer-group;
+}
+
+.opd-doc-sig-space {
+  height: 18mm;
+}
+
+.opd-doc-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2pt 16pt;
+  border-top: 1pt solid #222222;
+  border-bottom: 1pt solid #222222;
+  padding: 5pt 6pt;
+  font-size: 8.25pt;
+  line-height: 1.35;
+}
+
+.opd-doc-meta-row {
+  display: grid;
+  grid-template-columns: 24mm minmax(0, 1fr);
+  gap: 4pt;
+}
+
+.opd-doc-meta-label {
+  color: #555555;
+  font-size: 7.5pt;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.opd-doc-draft-mark {
+  position: relative;
+}
+
+.opd-doc-draft-watermark {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-32deg);
+  font-size: 46pt;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(124, 74, 3, 0.11);
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+
+.opd-doc-receipt-a5 {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  width: 100%;
+  max-width: 148mm;
+  margin: 0 auto;
+  background: #ffffff;
+  color: #111111;
+  padding: 8mm;
+  font-size: 8.5pt;
+  line-height: 1.35;
+}
+
+.opd-doc-receipt-a4 {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  width: 100%;
+  max-width: 210mm;
+  margin: 0 auto;
+  background: #ffffff;
+  color: #111111;
+  padding: 12mm;
+  font-size: 9pt;
+  line-height: 1.38;
+}
+
+.opd-doc-receipt-thermal80 {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  width: 80mm;
+  margin: 0 auto;
+  background: #ffffff;
+  color: #000000;
+  padding: 4mm;
+  font-size: 8pt;
+  line-height: 1.3;
+}
+
+.opd-doc-thermal-rule {
+  border-top: 1px dashed #222222;
+  margin: 5pt 0;
+}
+
+.opd-doc-stamp {
+  display: inline-block;
+  border: 1.5pt solid #111111;
+  padding: 1.5pt 6pt;
+  font-size: 8pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.opd-doc-page-break {
+  break-before: page;
+  page-break-before: always;
 }
 
 .opd-login-texture {
@@ -290,6 +514,32 @@
   display: none;
 }
 
+@page report-a4 {
+  size: A4 portrait;
+  margin: 12mm 12mm 14mm 12mm;
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font-family: "IBM Plex Sans", sans-serif;
+    font-size: 7.5pt;
+    color: #555555;
+  }
+}
+
+@page receipt-a5 {
+  size: A5 portrait;
+  margin: 8mm 8mm 10mm 8mm;
+}
+
+@page receipt-80mm {
+  size: 80mm auto;
+  margin: 2mm 3mm 5mm 3mm;
+}
+
+@page receipt-a4 {
+  size: A4 portrait;
+  margin: 12mm 12mm 14mm 12mm;
+}
+
 @media print {
   html,
   body {
@@ -297,6 +547,8 @@
     overflow: visible !important;
     background: #ffffff !important;
     color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   #root,
@@ -316,12 +568,30 @@
     overflow: visible !important;
     height: auto !important;
     width: 100% !important;
-    padding: 12mm 14mm;
+    max-width: none !important;
+    padding: 0 !important;
     margin: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
     border: none !important;
     box-shadow: none !important;
+  }
+
+  .opd-print-report-a4 {
+    page: report-a4;
+  }
+
+  .opd-print-receipt-a5 {
+    page: receipt-a5;
+  }
+
+  .opd-print-receipt-80mm {
+    page: receipt-80mm;
+    width: 74mm !important;
+  }
+
+  .opd-print-receipt-a4 {
+    page: receipt-a4;
   }
 
   .opd-print-sheet tr,
@@ -330,9 +600,13 @@
     page-break-inside: avoid;
   }
 
-  .opd-print-sheet td[data-abnormal] {
+  .opd-doc-report-body td[data-abnormal] {
     color: #000000 !important;
     font-weight: 700 !important;
     background-color: transparent !important;
+  }
+
+  .opd-doc-report-body td[data-abnormal]::after {
+    color: #000000 !important;
   }
 }

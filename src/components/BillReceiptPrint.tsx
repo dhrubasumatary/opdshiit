@@ -8,8 +8,8 @@ import {
   formatGenderShort,
   PAYMENT_MODE_LABELS,
 } from "../../convex/lib/constants";
+import { paiseToIndianWords } from "../lib/amountInWords";
 import { formatIstDateTime, formatPaise } from "../lib/format";
-import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -30,6 +30,8 @@ import {
 } from "./ui/table";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
+type PaperSize = "a5" | "thermal80" | "a4";
+
 export function BillReceiptPrint({
   bill,
   initialHideDiscount,
@@ -37,16 +39,24 @@ export function BillReceiptPrint({
   open,
   onOpenChange,
 }: {
-  bill: Doc<"bills"> | null;
+  bill: (Doc<"bills"> & { createdByName?: string }) | null;
   initialHideDiscount?: boolean;
   initialPackagePrintMode?: "summary" | "itemized";
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const facility = useQuery(api.facility.get, open ? {} : "skip");
+  const duePayments = useQuery(
+    api.collection.listDuePaymentsByBill,
+    open && bill ? { billId: bill._id } : "skip"
+  );
+
   const [hideDiscount, setHideDiscount] = useState(false);
   const [packagePrintMode, setPackagePrintMode] = useState<
     "summary" | "itemized"
   >("summary");
+  const [paperSize, setPaperSize] = useState<PaperSize>("a5");
+  const [paperInitialized, setPaperInitialized] = useState(false);
 
   useEffect(() => {
     if (bill) {
@@ -55,24 +65,31 @@ export function BillReceiptPrint({
     }
   }, [bill, initialHideDiscount, initialPackagePrintMode, open]);
 
-  const duePayments = useQuery(
-    api.collection.listDuePaymentsByBill,
-    open && bill ? { billId: bill._id } : "skip"
-  );
+  useEffect(() => {
+    if (open && facility && !paperInitialized) {
+      setPaperSize(facility.defaultReceiptPaper);
+      setPaperInitialized(true);
+    }
+    if (!open && paperInitialized) {
+      setPaperInitialized(false);
+    }
+  }, [open, facility, paperInitialized]);
 
   if (!bill) return null;
 
-  const paymentsLoading = open && duePayments === undefined;
+  const isLoading = open && (duePayments === undefined || facility === undefined);
   const hasPackages = bill.items.some((item) => item.kind === "package");
   const totalLineDiscountPaise = bill.items.reduce(
     (sum, item) => sum + item.lineDiscountPaise,
     0
   );
   const hasBillLevelDiscount = bill.discountPaise > totalLineDiscountPaise;
+  const showDiscountColumn = !hideDiscount && totalLineDiscountPaise > 0;
   const showDiscountRows = !hideDiscount && bill.discountPaise > 0;
-  // When hiding discounts on a bill that has a bill-level discount, hide individual
-  // line amounts so line items never visibly contradict Total Payable.
   const suppressLineAmounts = hideDiscount && hasBillLevelDiscount;
+  const showApprover =
+    Boolean(facility?.showDiscountApproverOnPatientCopy) &&
+    Boolean(bill.discountApprover);
 
   const settlements = duePayments ?? [];
   const settledDuePaise = settlements.reduce(
@@ -80,226 +97,464 @@ export function BillReceiptPrint({
     0
   );
   const initialReceivedPaise = Math.max(0, bill.receivedPaise - settledDuePaise);
+  const amountWords = paiseToIndianWords(bill.netPaise);
+  const cashierName = bill.createdByName ?? "Front Desk";
 
-  const sheetBody = (
-    <>
-      <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight text-foreground">
-            OPD Desk
-          </h2>
-          <p className="text-xs text-secondary-foreground">
-            Outpatient Billing Receipt
-          </p>
-        </div>
-        <div className="text-right text-xs tabular-nums">
-          <div className="opd-mono font-medium text-foreground">
-            {bill.billNo}
+  const previewClass =
+    paperSize === "thermal80"
+      ? "opd-doc-receipt-thermal80"
+      : paperSize === "a4"
+        ? "opd-doc-receipt-a4"
+        : "opd-doc-receipt-a5";
+
+  const printPageClass =
+    paperSize === "thermal80"
+      ? "opd-print-receipt-80mm"
+      : paperSize === "a4"
+        ? "opd-print-receipt-a4"
+        : "opd-print-receipt-a5";
+
+  const sheetBody =
+    paperSize === "thermal80" ? (
+      <div>
+        <div className="text-center">
+          <div className="text-sm font-bold text-foreground">
+            {facility?.hospitalName ?? "Diagnostic Centre"}
           </div>
-          {bill.labNo && (
-            <div className="opd-mono text-secondary-foreground">
-              Lab No: {bill.labNo}
-            </div>
+          {facility && (
+            <>
+              <div className="text-xs text-foreground">
+                {[...facility.addressLines, facility.cityStatePin]
+                  .filter(Boolean)
+                  .join(", ")}
+              </div>
+              <div className="text-xs tabular-nums">Ph: {facility.phone}</div>
+              {facility.gstin && (
+                <div className="text-xs">GSTIN: {facility.gstin}</div>
+              )}
+            </>
           )}
-          <div className="text-muted-foreground">
-            {formatIstDateTime(bill.createdAt)}
+          <div className="mt-1 text-xs font-bold uppercase tracking-wider">
+            OPD Receipt (Patient Copy)
           </div>
         </div>
-      </div>
 
-      {bill.status === "cancelled" && (
-        <Alert variant="destructive" className="mt-4">
-          <AlertDescription className="font-medium">
-            CANCELLED
-            {bill.cancelledAt ? ` (${formatIstDateTime(bill.cancelledAt)})` : ""}
-            {bill.cancelReason ? ` — ${bill.cancelReason}` : ""}
-          </AlertDescription>
-        </Alert>
-      )}
+        <div className="opd-doc-thermal-rule" />
 
-      <div className="opd-print-avoid-break grid grid-cols-2 gap-x-6 gap-y-1.5 border-b border-border py-4 text-sm">
-        <div>
-          <span className="text-muted-foreground">Patient: </span>
-          <span className="font-medium text-foreground">
-            {bill.patientSnapshot.fullName}
-          </span>
-        </div>
-        <div className="text-right">
-          <span className="text-muted-foreground">UHID: </span>
-          <span className="opd-mono text-xs text-foreground">
-            {bill.patientSnapshot.uhid}
-          </span>
-        </div>
-        <div className="tabular-nums">
-          <span className="text-muted-foreground">Age / Sex: </span>
-          <span className="text-foreground">
-            {bill.patientSnapshot.ageLabel} /{" "}
-            {formatGenderShort(bill.patientSnapshot.gender)}
-          </span>
-        </div>
-        <div className="text-right tabular-nums">
-          <span className="text-muted-foreground">Mobile: </span>
-          <span className="text-foreground">{bill.patientSnapshot.mobile}</span>
-        </div>
-      </div>
-
-      <div className="mt-4">
-        <Table>
-          <TableHeader className="bg-transparent">
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="px-0">Item</TableHead>
-              <TableHead className="px-2 text-right">Qty</TableHead>
-              <TableHead className="px-0 text-right">Amount</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {bill.items.map((item, idx) => {
-              const displayAmount = hideDiscount
-                ? item.lineNetPaise
-                : item.lineGrossPaise;
-              return (
-                <TableRow
-                  key={`${item.code}-${idx}`}
-                  className="hover:bg-transparent"
-                >
-                  <TableCell className="px-0 pr-4 align-top">
-                    <div className="font-medium text-foreground">
-                      {item.name}
-                    </div>
-                    <div className="opd-mono text-xs text-muted-foreground">
-                      {item.code}
-                    </div>
-                    {item.kind === "package" &&
-                      packagePrintMode === "itemized" &&
-                      item.includedServices &&
-                      item.includedServices.length > 0 && (
-                        <ul className="mt-1 space-y-0.5 pl-3 text-xs text-secondary-foreground">
-                          {item.includedServices.map((svc) => (
-                            <li key={svc.code}>
-                              · {svc.name} ({svc.code})
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                  </TableCell>
-                  <TableCell className="px-2 text-right align-top tabular-nums">
-                    {item.quantity}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap px-0 text-right align-top font-medium tabular-nums">
-                    {suppressLineAmounts
-                      ? "Included"
-                      : formatPaise(displayAmount)}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
-
-      {suppressLineAmounts && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Bill-level pricing applied to total below.
-        </p>
-      )}
-
-      <div className="opd-print-avoid-break mt-4 space-y-1.5 border-t border-border pt-3 text-sm tabular-nums">
-        {showDiscountRows && (
+        {bill.status === "cancelled" && (
           <>
-            <div className="flex justify-between text-secondary-foreground">
-              <span>Gross</span>
-              <span>{formatPaise(bill.grossPaise)}</span>
+            <div className="border border-foreground px-2 py-1 text-center text-xs font-bold">
+              CANCELLED
+              {bill.cancelledAt
+                ? ` · ${formatIstDateTime(bill.cancelledAt)}`
+                : ""}
             </div>
-            <div className="flex justify-between text-secondary-foreground">
-              <span>
-                Discount
-                {bill.discountCategory ? ` (${bill.discountCategory})` : ""}
-              </span>
-              <span>−{formatPaise(bill.discountPaise)}</span>
-            </div>
+            <div className="opd-doc-thermal-rule" />
           </>
         )}
 
-        <div className="flex justify-between pt-1 text-base font-semibold text-foreground">
-          <span>Total</span>
-          <span>{formatPaise(bill.netPaise)}</span>
+        <div className="space-y-0.5 text-xs tabular-nums">
+          <div className="flex justify-between gap-2">
+            <span>Bill: {bill.billNo}</span>
+            <span>{formatIstDateTime(bill.createdAt)}</span>
+          </div>
+          {bill.labNo && <div>Lab No: {bill.labNo}</div>}
+          <div className="font-semibold">{bill.patientSnapshot.fullName}</div>
+          <div>
+            {bill.patientSnapshot.ageLabel} /{" "}
+            {formatGenderShort(bill.patientSnapshot.gender)} ·{" "}
+            {bill.patientSnapshot.uhid}
+          </div>
+          <div>Ph: {bill.patientSnapshot.mobile}</div>
         </div>
 
-        {paymentsLoading ? (
-          <div className="text-xs text-muted-foreground">
-            Loading payment records...
+        <div className="opd-doc-thermal-rule" />
+
+        <div className="space-y-1.5 text-xs">
+          {bill.items.map((item, idx) => (
+            <div key={`${item.code}-${idx}`} className="space-y-0.5">
+              <div className="font-medium">
+                {idx + 1}. {item.name}
+              </div>
+              <div className="flex justify-between tabular-nums">
+                <span>
+                  {item.quantity} × {formatPaise(item.unitPricePaise)}
+                </span>
+                <span className="font-semibold">
+                  {suppressLineAmounts
+                    ? "Incl."
+                    : formatPaise(
+                        hideDiscount ? item.lineNetPaise : item.lineGrossPaise
+                      )}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="opd-doc-thermal-rule" />
+
+        <div className="space-y-0.5 text-xs tabular-nums">
+          {showDiscountRows && (
+            <>
+              <div className="flex justify-between">
+                <span>Gross</span>
+                <span>{formatPaise(bill.grossPaise)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Discount</span>
+                <span>−{formatPaise(bill.discountPaise)}</span>
+              </div>
+            </>
+          )}
+          <div className="flex justify-between text-sm font-bold">
+            <span>NET PAYABLE</span>
+            <span>{formatPaise(bill.netPaise)}</span>
           </div>
-        ) : settlements.length === 0 ? (
-          <div className="flex justify-between text-secondary-foreground">
-            <span>
-              Received ({PAYMENT_MODE_LABELS[bill.paymentMode]}
-              {bill.paymentRef ? ` · ${bill.paymentRef}` : ""})
-            </span>
+          <div className="flex justify-between">
+            <span>Received ({PAYMENT_MODE_LABELS[bill.paymentMode]})</span>
             <span>{formatPaise(bill.receivedPaise)}</span>
           </div>
-        ) : (
-          <>
-            {initialReceivedPaise > 0 && (
-              <div className="flex justify-between text-secondary-foreground">
-                <span>
-                  Initial payment ({PAYMENT_MODE_LABELS[bill.paymentMode]}
-                  {bill.paymentRef ? ` · ${bill.paymentRef}` : ""})
-                </span>
-                <span>{formatPaise(initialReceivedPaise)}</span>
+          {bill.duePaise > 0 && (
+            <div className="flex justify-between font-bold">
+              <span>BALANCE DUE</span>
+              <span>{formatPaise(bill.duePaise)}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-2 text-xs italic">{amountWords}</div>
+
+        <div className="opd-doc-thermal-rule" />
+        <div className="space-y-0.5 text-center text-xs">
+          <div>
+            <span className="opd-doc-stamp">
+              {bill.status === "cancelled"
+                ? "CANCELLED"
+                : bill.duePaise > 0
+                  ? "BALANCE DUE"
+                  : "PAID IN FULL"}
+            </span>
+          </div>
+          <div className="pt-1">Cashier: {cashierName}</div>
+          {facility?.receiptFooterNote && (
+            <div className="text-secondary-foreground">
+              {facility.receiptFooterNote}
+            </div>
+          )}
+        </div>
+      </div>
+    ) : (
+      <div>
+        {/* A5 / A4 Header */}
+        <div className="flex items-start justify-between gap-4 border-b-2 border-foreground pb-2.5">
+          <div className="flex items-start gap-2.5">
+            {facility?.logoUrl && (
+              <img
+                src={facility.logoUrl}
+                alt=""
+                className="max-h-12 max-w-14 shrink-0 object-contain"
+              />
+            )}
+            <div>
+              <div className="text-base font-bold tracking-tight text-foreground">
+                {facility?.hospitalName ?? "Diagnostic Centre"}
+              </div>
+              {facility && (
+                <>
+                  <div className="text-xs text-secondary-foreground">
+                    {[...facility.addressLines, facility.cityStatePin]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </div>
+                  <div className="text-xs text-secondary-foreground tabular-nums">
+                    {[
+                      `Ph: ${facility.phone}`,
+                      facility.registrationNo
+                        ? `Reg: ${facility.registrationNo}`
+                        : null,
+                      facility.gstin ? `GSTIN: ${facility.gstin}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="shrink-0 text-right text-xs tabular-nums">
+            <div className="font-bold uppercase tracking-wider text-foreground">
+              OPD Receipt
+            </div>
+            <div className="text-secondary-foreground">
+              Original · Patient Copy
+            </div>
+            <div className="mt-1 font-semibold text-foreground">
+              {bill.billNo}
+            </div>
+            {bill.labNo && (
+              <div className="text-secondary-foreground">
+                Lab No: {bill.labNo}
               </div>
             )}
-            {settlements.map((pay) => (
-              <div
-                key={pay._id}
-                className="flex justify-between text-secondary-foreground"
-              >
-                <span>
-                  Due payment · {formatIstDateTime(pay.createdAt)} (
-                  {PAYMENT_MODE_LABELS[pay.paymentMode]}
-                  {pay.paymentRef ? ` · ${pay.paymentRef}` : ""})
-                </span>
-                <span>{formatPaise(pay.amountPaise)}</span>
-              </div>
-            ))}
-            <div className="flex justify-between border-t border-border pt-1.5 font-medium text-foreground">
-              <span>Total received</span>
-              <span>{formatPaise(bill.receivedPaise)}</span>
+            <div className="text-secondary-foreground">
+              {formatIstDateTime(bill.createdAt)}
             </div>
-          </>
-        )}
+          </div>
+        </div>
 
-        {bill.duePaise > 0 && (
-          <div className="flex justify-between font-semibold text-warning">
-            <span>Balance due</span>
-            <span>{formatPaise(bill.duePaise)}</span>
+        {bill.status === "cancelled" && (
+          <div className="mt-3 border-2 border-foreground px-3 py-1.5 text-xs font-bold uppercase tracking-wide">
+            CANCELLED
+            {bill.cancelledAt
+              ? ` (${formatIstDateTime(bill.cancelledAt)})`
+              : ""}
+            {bill.cancelReason ? ` — ${bill.cancelReason}` : ""}
           </div>
         )}
-      </div>
 
-      {(bill.homeCollector || bill.remarks) && (
-        <div className="opd-print-avoid-break mt-4 space-y-1 border-t border-border pt-3 text-xs text-secondary-foreground">
-          {bill.homeCollector && (
-            <div>Home collector: {bill.homeCollector}</div>
-          )}
-          {bill.remarks && <div>Remarks: {bill.remarks}</div>}
+        {/* Fixed-label 2-column Patient Strip */}
+        <div className="opd-doc-meta-grid mt-3">
+          <div className="space-y-0.5">
+            <ReceiptMeta label="Patient" value={bill.patientSnapshot.fullName} bold />
+            <ReceiptMeta
+              label="Age / Sex"
+              value={`${bill.patientSnapshot.ageLabel} / ${formatGenderShort(bill.patientSnapshot.gender)}`}
+            />
+            <ReceiptMeta label="Mobile" value={bill.patientSnapshot.mobile} />
+          </div>
+          <div className="space-y-0.5">
+            <ReceiptMeta label="UHID" value={bill.patientSnapshot.uhid} />
+            <ReceiptMeta label="Cashier" value={cashierName} />
+            <ReceiptMeta
+              label="Pay Mode"
+              value={PAYMENT_MODE_LABELS[bill.paymentMode]}
+            />
+          </div>
         </div>
-      )}
-    </>
-  );
+
+        {/* 6-column Item Table */}
+        <div className="mt-3">
+          <Table className="text-xs">
+            <TableHeader className="bg-muted">
+              <TableRow className="border-y border-foreground hover:bg-transparent">
+                <TableHead className="h-8 w-10 px-2">S.No</TableHead>
+                <TableHead className="h-8 px-2">Service / Package</TableHead>
+                <TableHead className="h-8 w-12 px-2 text-right">Qty</TableHead>
+                <TableHead className="h-8 w-20 px-2 text-right">Rate</TableHead>
+                {showDiscountColumn && (
+                  <TableHead className="h-8 w-20 px-2 text-right">Disc</TableHead>
+                )}
+                <TableHead className="h-8 w-24 px-2 text-right">
+                  Amount
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {bill.items.map((item, idx) => {
+                const displayAmount = hideDiscount
+                  ? item.lineNetPaise
+                  : item.lineGrossPaise;
+                return (
+                  <TableRow
+                    key={`${item.code}-${idx}`}
+                    className="border-b border-border hover:bg-transparent"
+                  >
+                    <TableCell className="px-2 py-2 align-top tabular-nums">
+                      {idx + 1}
+                    </TableCell>
+                    <TableCell className="px-2 py-2 align-top">
+                      <div className="font-medium text-foreground">
+                        {item.name}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {item.code}
+                      </div>
+                      {item.kind === "package" &&
+                        packagePrintMode === "itemized" &&
+                        item.includedServices &&
+                        item.includedServices.length > 0 && (
+                          <ul className="mt-1 space-y-0.5 pl-3 text-xs text-secondary-foreground">
+                            {item.includedServices.map((svc) => (
+                              <li key={svc.code}>
+                                · {svc.name} ({svc.code})
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                    </TableCell>
+                    <TableCell className="px-2 py-2 text-right align-top tabular-nums">
+                      {item.quantity}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">
+                      {formatPaise(item.unitPricePaise)}
+                    </TableCell>
+                    {showDiscountColumn && (
+                      <TableCell className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">
+                        {item.lineDiscountPaise > 0
+                          ? `−${formatPaise(item.lineDiscountPaise)}`
+                          : "—"}
+                      </TableCell>
+                    )}
+                    <TableCell className="whitespace-nowrap px-2 py-2 text-right align-top font-medium tabular-nums">
+                      {suppressLineAmounts
+                        ? "Included"
+                        : formatPaise(displayAmount)}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+
+        {suppressLineAmounts && (
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            Bill-level pricing applied to total below.
+          </p>
+        )}
+
+        {/* Totals + Stamp */}
+        <div className="opd-print-avoid-break mt-4 grid grid-cols-1 gap-4 border-t border-foreground pt-3 sm:grid-cols-2">
+          <div className="space-y-2 text-xs">
+            <div>
+              <span className="font-semibold text-foreground">
+                Amount in words:{" "}
+              </span>
+              <span className="italic text-secondary-foreground">
+                {amountWords}
+              </span>
+            </div>
+            {(bill.homeCollector || bill.remarks) && (
+              <div className="space-y-0.5 text-secondary-foreground">
+                {bill.homeCollector && (
+                  <div>Home collector: {bill.homeCollector}</div>
+                )}
+                {bill.remarks && <div>Remarks: {bill.remarks}</div>}
+              </div>
+            )}
+            <div className="pt-1">
+              <span className="opd-doc-stamp">
+                {bill.status === "cancelled"
+                  ? "CANCELLED"
+                  : bill.duePaise > 0
+                    ? "BALANCE DUE"
+                    : "PAID IN FULL"}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-1 text-xs tabular-nums">
+            {showDiscountRows && (
+              <>
+                <div className="flex justify-between text-secondary-foreground">
+                  <span>Gross Amount</span>
+                  <span>{formatPaise(bill.grossPaise)}</span>
+                </div>
+                <div className="flex justify-between text-secondary-foreground">
+                  <span>
+                    Discount
+                    {bill.discountCategory ? ` (${bill.discountCategory})` : ""}
+                    {showApprover ? ` · ${bill.discountApprover}` : ""}
+                  </span>
+                  <span>−{formatPaise(bill.discountPaise)}</span>
+                </div>
+              </>
+            )}
+
+            <div className="flex justify-between border-y border-foreground py-1 text-sm font-bold text-foreground">
+              <span>Net Payable</span>
+              <span>{formatPaise(bill.netPaise)}</span>
+            </div>
+
+            {duePayments === undefined ? (
+              <div className="text-muted-foreground">Loading payments...</div>
+            ) : settlements.length === 0 ? (
+              <div className="flex justify-between text-secondary-foreground">
+                <span>
+                  Received ({PAYMENT_MODE_LABELS[bill.paymentMode]}
+                  {bill.paymentRef ? ` · ${bill.paymentRef}` : ""})
+                </span>
+                <span>{formatPaise(bill.receivedPaise)}</span>
+              </div>
+            ) : (
+              <>
+                {initialReceivedPaise > 0 && (
+                  <div className="flex justify-between text-secondary-foreground">
+                    <span>
+                      Initial ({PAYMENT_MODE_LABELS[bill.paymentMode]}
+                      {bill.paymentRef ? ` · ${bill.paymentRef}` : ""})
+                    </span>
+                    <span>{formatPaise(initialReceivedPaise)}</span>
+                  </div>
+                )}
+                {settlements.map((pay) => (
+                  <div
+                    key={pay._id}
+                    className="flex justify-between gap-2 text-secondary-foreground"
+                  >
+                    <span>
+                      Due paid {formatIstDateTime(pay.createdAt)} (
+                      {PAYMENT_MODE_LABELS[pay.paymentMode]})
+                    </span>
+                    <span>{formatPaise(pay.amountPaise)}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between border-t border-border pt-1 font-semibold text-foreground">
+                  <span>Total Received</span>
+                  <span>{formatPaise(bill.receivedPaise)}</span>
+                </div>
+              </>
+            )}
+
+            {bill.duePaise > 0 && (
+              <div className="flex justify-between border border-foreground px-2 py-1 font-bold text-foreground">
+                <span>Balance Due</span>
+                <span>{formatPaise(bill.duePaise)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Sign-off & Footer */}
+        <div className="opd-print-avoid-break mt-6 flex items-end justify-between border-t border-border pt-2 text-xs text-secondary-foreground">
+          <div className="max-w-xs">{facility?.receiptFooterNote}</div>
+          <div className="shrink-0 text-right">
+            <div className="h-10" />
+            <div className="border-t border-foreground pt-1 font-medium text-foreground">
+              Authorised Signatory ({cashierName})
+            </div>
+          </div>
+        </div>
+      </div>
+    );
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-3xl bg-stage">
+        <DialogContent className="max-w-4xl bg-stage">
           <DialogHeader className="opd-no-print flex-row flex-wrap items-center justify-between gap-3 border-b border-paper-border bg-background">
             <div className="flex flex-col gap-0.5">
               <DialogTitle>Receipt preview</DialogTitle>
-              <DialogDescription className="opd-mono">
-                {bill.billNo}
-              </DialogDescription>
+              <DialogDescription>{bill.billNo}</DialogDescription>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              <ToggleGroup
+                type="single"
+                size="sm"
+                aria-label="Receipt paper size"
+                value={paperSize}
+                onValueChange={(next) => {
+                  if (next) setPaperSize(next as PaperSize);
+                }}
+              >
+                <ToggleGroupItem value="a5">A5</ToggleGroupItem>
+                <ToggleGroupItem value="thermal80">80mm</ToggleGroupItem>
+                <ToggleGroupItem value="a4">A4</ToggleGroupItem>
+              </ToggleGroup>
+
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
                 <Checkbox
                   checked={hideDiscount}
@@ -308,7 +563,7 @@ export function BillReceiptPrint({
                 Hide discount on copy
               </label>
 
-              {hasPackages && (
+              {hasPackages && paperSize !== "thermal80" && (
                 <ToggleGroup
                   type="single"
                   size="sm"
@@ -326,17 +581,19 @@ export function BillReceiptPrint({
 
               <Button
                 size="sm"
-                disabled={paymentsLoading}
+                disabled={isLoading}
                 onClick={() => window.print()}
               >
                 <Printer className="size-3.5" strokeWidth={1.6} />
-                {paymentsLoading ? "Loading..." : "Print"}
+                {isLoading ? "Loading..." : "Print"}
               </Button>
             </div>
           </DialogHeader>
 
           <DialogBody className="bg-stage p-6">
-            <div className="opd-print-preview opd-paper-shadow mx-auto max-w-xl border border-paper-border bg-paper p-6 text-foreground">
+            <div
+              className={`${previewClass} opd-paper-shadow border border-paper-border`}
+            >
               {sheetBody}
             </div>
           </DialogBody>
@@ -345,11 +602,30 @@ export function BillReceiptPrint({
 
       {open &&
         createPortal(
-          <div className="opd-print-only opd-print-sheet bg-card text-foreground">
+          <div className={`opd-print-only opd-print-sheet ${printPageClass}`}>
             {sheetBody}
           </div>,
           document.body
         )}
     </>
+  );
+}
+
+function ReceiptMeta({
+  label,
+  value,
+  bold = false,
+}: {
+  label: string;
+  value: string;
+  bold?: boolean;
+}) {
+  return (
+    <div className="opd-doc-meta-row">
+      <span className="opd-doc-meta-label">{label}</span>
+      <span className={bold ? "font-semibold text-foreground" : "text-foreground"}>
+        {value}
+      </span>
+    </div>
   );
 }

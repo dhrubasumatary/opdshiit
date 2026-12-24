@@ -56,6 +56,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import { formatIstDateTime } from "../lib/format";
 import { AdminDailyCollectionTab } from "./AdminDailyCollectionTab";
+import { AdminFacilityTab } from "./AdminFacilityTab";
 import { AdminServicesTab } from "./AdminServicesTab";
 import { AdminTemplatesTab } from "./AdminTemplatesTab";
 
@@ -83,7 +84,7 @@ export function AdminPage() {
   const isOffline = useIsOffline();
 
   const [activeTab, setActiveTab] = useState<
-    "staff" | "services" | "templates" | "collection" | "audit"
+    "staff" | "services" | "templates" | "collection" | "branding" | "audit"
   >("staff");
   const [roleFilter, setRoleFilter] = useState<"all" | AppRole>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">(
@@ -163,7 +164,13 @@ export function AdminPage() {
         value={activeTab}
         onValueChange={(next) =>
           setActiveTab(
-            next as "staff" | "services" | "templates" | "collection" | "audit"
+            next as
+              | "staff"
+              | "services"
+              | "templates"
+              | "collection"
+              | "branding"
+              | "audit"
           )
         }
         className="space-y-6"
@@ -183,6 +190,7 @@ export function AdminPage() {
             <TabsTrigger value="services">Services</TabsTrigger>
             <TabsTrigger value="templates">Templates</TabsTrigger>
             <TabsTrigger value="collection">Daily collection</TabsTrigger>
+            <TabsTrigger value="branding">Branding</TabsTrigger>
             <TabsTrigger value="audit">Audit log</TabsTrigger>
           </TabsList>
         </div>
@@ -384,6 +392,10 @@ export function AdminPage() {
             isOffline={isOffline}
             onNotice={showNotice}
           />
+        </TabsContent>
+
+        <TabsContent value="branding">
+          <AdminFacilityTab isOffline={isOffline} onNotice={showNotice} />
         </TabsContent>
 
         <TabsContent value="audit">

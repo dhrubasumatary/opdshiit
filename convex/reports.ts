@@ -35,6 +35,48 @@ export const getByOrder = query({
 });
 
 /**
+ * Loads all non-cancelled orders sharing a `labNo` together with each order's
+ * latest saved report version, enabling single-click consolidated A4 packet printing.
+ */
+export const getLabPacket = query({
+  args: {
+    labNo: v.string(),
+  },
+  handler: async (ctx, { labNo }) => {
+    await requireRole(ctx, REPORT_VIEW_ROLES);
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_labNo", (q) => q.eq("labNo", labNo))
+      .take(50);
+
+    const activeOrders = orders
+      .filter((order) => order.status !== "cancelled")
+      .sort((a, b) => a.createdAt - b.createdAt);
+
+    const items = await Promise.all(
+      activeOrders.map(async (order) => {
+        const versions = await ctx.db
+          .query("reportVersions")
+          .withIndex("by_order_version", (q) => q.eq("orderId", order._id))
+          .order("desc")
+          .take(20);
+        const latestVersion = versions[0] ?? null;
+        const firstSigned = [...versions]
+          .reverse()
+          .find((ver) => ver.status === "signed_off" && !ver.isAmendment);
+        return {
+          order,
+          latestVersion,
+          originalSignedAt: firstSigned?.signedOffAt,
+        };
+      })
+    );
+
+    return items.filter((item) => item.latestVersion !== null);
+  },
+});
+
+/**
  * Saves or updates a draft report (`lab` and `doctor` only; `admin` is read-only).
  * Cannot edit once `order.status === "signed_off"`.
  */

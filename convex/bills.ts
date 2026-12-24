@@ -20,7 +20,14 @@ export const getById = query({
   },
   handler: async (ctx, { billId }) => {
     await requireRole(ctx, BILL_VIEW_ROLES);
-    return await ctx.db.get("bills", billId);
+    const bill = await ctx.db.get("bills", billId);
+    if (bill === null) return null;
+    if (bill.createdByName) return bill;
+    const creator = await ctx.db.get("users", bill.createdBy);
+    return {
+      ...bill,
+      createdByName: creator?.name,
+    };
   },
 });
 
@@ -303,6 +310,7 @@ export const create = mutation({
       version: 1,
       idempotencyKey: idemKey,
       createdBy: actor._id,
+      createdByName: actor.name,
       createdAt: now,
       updatedAt: now,
     });

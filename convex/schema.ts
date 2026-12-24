@@ -245,6 +245,7 @@ export default defineSchema({
     version: v.number(),
     idempotencyKey: v.string(),
     createdBy: v.id("users"),
+    createdByName: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -378,4 +379,36 @@ export default defineSchema({
     signedOffRegistrationNo: v.optional(v.string()),
     signedOffAt: v.optional(v.number()),
   }).index("by_order_version", ["orderId", "versionNumber"]),
+
+  // ---- Phase B: Configurable Hospital Branding & Print Defaults ----
+  facilitySettings: defineTable({
+    key: v.literal("default"),
+    hospitalName: v.string(),
+    tagline: v.optional(v.string()),
+    addressLines: v.array(v.string()),
+    cityStatePin: v.string(),
+    phone: v.string(),
+    email: v.optional(v.string()),
+    website: v.optional(v.string()),
+    registrationNo: v.optional(v.string()),
+    gstin: v.optional(v.string()),
+    accreditationLine: v.optional(v.string()),
+    logoStorageId: v.optional(v.id("_storage")),
+    reportFooterNote: v.string(),
+    receiptFooterNote: v.string(),
+    showDiscountApproverOnPatientCopy: v.boolean(),
+    defaultReceiptPaper: v.union(
+      v.literal("a5"),
+      v.literal("thermal80"),
+      v.literal("a4")
+    ),
+    defaultLetterheadMode: v.union(
+      v.literal("digital"),
+      v.literal("preprinted")
+    ),
+    preprintedTopMarginMm: v.number(),
+    pcpndtDeclaration: v.optional(v.string()),
+    updatedBy: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
 });

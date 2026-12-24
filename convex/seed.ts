@@ -3,6 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import { env, internalMutation } from "./_generated/server";
 import { createStaffAccount } from "./lib/accounts";
 import { type AppRole } from "./lib/constants";
+import { DEFAULT_FACILITY_SETTINGS } from "./facility";
 import { type ServiceDepartment } from "./schema";
 
 const INITIAL_USERS: ReadonlyArray<{
@@ -129,8 +130,8 @@ const SEED_TEMPLATES: ReadonlyArray<{
 <tr><td>Blood Urea Nitrogen (BUN)</td><td></td><td>mg/dL</td><td>7 – 20</td></tr>
 <tr><td>Serum Creatinine</td><td></td><td>mg/dL</td><td>M: 0.7 – 1.3 | F: 0.6 – 1.1</td></tr>
 <tr><td>Serum Uric Acid</td><td></td><td>mg/dL</td><td>M: 3.5 – 7.2 | F: 2.6 – 6.0</td></tr>
-<tr><td>Serum Sodium (Na+)</td><td></td><td>mmol/L</td><td>136 – 145</td></tr>
-<tr><td>Serum Potassium (K+)</td><td></td><td>mmol/L</td><td>3.5 – 5.1</td></tr>
+<tr><td>Serum Sodium (Na⁺)</td><td></td><td>mmol/L</td><td>136 – 145</td></tr>
+<tr><td>Serum Potassium (K⁺)</td><td></td><td>mmol/L</td><td>3.5 – 5.1</td></tr>
 </tbody>
 </table>`,
   },
@@ -171,18 +172,18 @@ const SEED_TEMPLATES: ReadonlyArray<{
     department: "microbiology",
     serviceCode: "URINE-RE",
     contentHtml: `<table>
-<thead><tr><th>Parameter</th><th>Result</th><th>Reference</th></tr></thead>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
 <tbody>
-<tr><td>Colour / Appearance</td><td>Pale Yellow / Clear</td><td>Pale Yellow / Clear</td></tr>
-<tr><td>Specific Gravity</td><td></td><td>1.005 – 1.030</td></tr>
-<tr><td>pH</td><td></td><td>5.0 – 8.0</td></tr>
-<tr><td>Urine Protein (Albumin)</td><td>Nil</td><td>Nil</td></tr>
-<tr><td>Urine Glucose (Sugar)</td><td>Nil</td><td>Nil</td></tr>
-<tr><td>Ketone Bodies</td><td>Nil</td><td>Nil</td></tr>
-<tr><td>Pus Cells (WBC)</td><td>/hpf</td><td>0 – 5 /hpf</td></tr>
-<tr><td>Red Blood Cells (RBC)</td><td>/hpf</td><td>0 – 2 /hpf</td></tr>
-<tr><td>Epithelial Cells</td><td>/hpf</td><td>0 – 5 /hpf</td></tr>
-<tr><td>Casts / Crystals</td><td>Absent</td><td>Absent</td></tr>
+<tr><td>Colour / Appearance</td><td></td><td>—</td><td>Pale Yellow / Clear</td></tr>
+<tr><td>Specific Gravity</td><td></td><td>—</td><td>1.005 – 1.030</td></tr>
+<tr><td>pH</td><td></td><td>—</td><td>5.0 – 8.0</td></tr>
+<tr><td>Urine Protein (Albumin)</td><td></td><td>—</td><td>Nil</td></tr>
+<tr><td>Urine Glucose (Sugar)</td><td></td><td>—</td><td>Nil</td></tr>
+<tr><td>Ketone Bodies</td><td></td><td>—</td><td>Nil</td></tr>
+<tr><td>Pus Cells (WBC)</td><td></td><td>/hpf</td><td>0 – 5</td></tr>
+<tr><td>Red Blood Cells (RBC)</td><td></td><td>/hpf</td><td>0 – 2</td></tr>
+<tr><td>Epithelial Cells</td><td></td><td>/hpf</td><td>0 – 5</td></tr>
+<tr><td>Casts / Crystals</td><td></td><td>—</td><td>Absent</td></tr>
 </tbody>
 </table>`,
   },
@@ -425,5 +426,29 @@ export const seedTemplates = internalMutation({
     }
 
     return { created, skipped };
+  },
+});
+
+/**
+ * Seeds clearly fake hospital branding & print defaults idempotently.
+ */
+export const seedFacilitySettings = internalMutation({
+  args: {},
+  returns: v.object({
+    status: v.union(v.literal("created"), v.literal("skipped")),
+  }),
+  handler: async (ctx) => {
+    const existing = await ctx.db
+      .query("facilitySettings")
+      .withIndex("by_key", (q) => q.eq("key", "default"))
+      .unique();
+    if (existing !== null) {
+      return { status: "skipped" as const };
+    }
+    await ctx.db.insert("facilitySettings", {
+      ...DEFAULT_FACILITY_SETTINGS,
+      updatedAt: Date.now(),
+    });
+    return { status: "created" as const };
   },
 });

@@ -11,6 +11,7 @@
 import type * as auth from "../auth.js";
 import type * as bills from "../bills.js";
 import type * as collection from "../collection.js";
+import type * as facility from "../facility.js";
 import type * as lib_accounts from "../lib/accounts.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
@@ -39,6 +40,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   bills: typeof bills;
   collection: typeof collection;
+  facility: typeof facility;
   "lib/accounts": typeof lib_accounts;
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;

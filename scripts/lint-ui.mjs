@@ -52,7 +52,11 @@ for (const file of walk(ROOT)) {
     }
 
     if (!isUiPrimitive) {
-      // Allow template HTML strings containing <table> inside quotes
+      // Allow template HTML strings containing <table> inside quotes and the
+      // repeating A4 print-pagination frame table (ui/table's overflow wrapper breaks print thead repeat).
+      if (rel === "src/components/ReportPrintSheet.tsx" && line.includes("opd-doc-packet-frame")) {
+        return;
+      }
       const withoutStringLiterals = line.replace(/"[^"]*"|'[^']*'/g, '""');
       for (const rule of RAW_HTML_TAGS) {
         if (rule.regex.test(withoutStringLiterals)) {
