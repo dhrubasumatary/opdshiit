@@ -1,21 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import { Link } from "react-router";
+import { Search } from "lucide-react";
+import { useNavigate } from "react-router";
 import { api } from "../../convex/_generated/api";
-import type { Doc } from "../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
 import {
   DEPARTMENT_LABELS,
   formatGenderShort,
   ORDER_STATUS_LABELS,
   WORKLIST_DEPARTMENTS,
-  type OrderStatusValue,
   type ServiceDepartmentValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { useIsOffline } from "../components/OfflineBanner";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { SegmentedControl } from "../components/ui/segmented-control";
 import {
   Select,
   SelectContent,
@@ -23,77 +23,65 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../components/ui/table";
+import { StatusDot } from "../components/ui/status-dot";
 import { getIstBusinessDate } from "../lib/format";
 import { useIstToday } from "../lib/useIstToday";
 import { cn } from "../lib/utils";
+import { orderStatusTone, ResultEntryWorkspace } from "./ResultEntryPage";
 
-type StatusFilter = "all" | Exclude<OrderStatusValue, "cancelled">;
-
-const STATUS_TABS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "pending_sample", label: "Pending sample" },
-  { value: "sample_collected", label: "Collected" },
-  { value: "draft_entered", label: "Draft" },
-  { value: "signed_off", label: "Signed" },
-];
+type BucketKey = "now" | "waiting" | "done";
 
 function getYesterdayIst(todayIst: string): string {
   const base = Date.parse(`${todayIst}T00:00:00+05:30`);
   return getIstBusinessDate(base - 24 * 60 * 60 * 1000);
 }
 
+function bucketForOrder(order: Doc<"orders">): BucketKey {
+  if (order.status === "pending_sample") return "waiting";
+  if (order.status === "signed_off" || order.status === "cancelled") {
+    return "done";
+  }
+  return "now";
+}
+
 export function WorklistPage() {
   const me = useQuery(api.users.me);
   const isOffline = useIsOffline();
+  const navigate = useNavigate();
   const todayIst = useIstToday();
   const yesterdayIst = useMemo(() => getYesterdayIst(todayIst), [todayIst]);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [businessDate, setBusinessDate] = useState(todayIst);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [statusInitialized, setStatusInitialized] = useState(false);
+  const [bucket, setBucket] = useState<BucketKey>("now");
+  const [bucketInitialized, setBucketInitialized] = useState(false);
   const [departmentFilter, setDepartmentFilter] = useState<
     "all" | ServiceDepartmentValue
   >("all");
   const [searchTerm, setSearchTerm] = useState("");
-
+  const [selectedOrderId, setSelectedOrderId] = useState<Id<"orders"> | null>(
+    null
+  );
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-  const [busyLabNo, setBusyLabNo] = useState<string | null>(null);
   const [notice, setNotice] = useState<{
     kind: "success" | "error";
     text: string;
     nonce: number;
   } | null>(null);
 
-  // Role-sensible default status tab once user loads:
-  // lab starts on Pending sample; doctor starts on Draft; admin starts on All.
+  // Sensible default bucket per role: lab starts on Waiting (pending samples), doctor & admin on Now.
   useEffect(() => {
-    if (!me || statusInitialized) return;
+    if (!me || bucketInitialized) return;
     if (me.role === "lab") {
-      setStatusFilter("pending_sample");
-    } else if (me.role === "doctor") {
-      setStatusFilter("draft_entered");
+      setBucket("waiting");
     } else {
-      setStatusFilter("all");
+      setBucket("now");
     }
-    setStatusInitialized(true);
-  }, [me, statusInitialized]);
+    setBucketInitialized(true);
+  }, [me, bucketInitialized]);
 
   const trimmedSearch = searchTerm.trim();
   const isSearching = trimmedSearch.length >= 2;
-
-  const queryArgs = {
-    businessDate,
-    status: statusFilter === "all" ? undefined : statusFilter,
-    department: departmentFilter === "all" ? undefined : departmentFilter,
-  };
 
   const {
     results: pagedOrders,
@@ -101,20 +89,24 @@ export function WorklistPage() {
     loadMore,
   } = usePaginatedQuery(
     api.orders.listWorklist,
-    statusInitialized && !isSearching ? queryArgs : "skip",
-    { initialNumItems: 25 }
+    bucketInitialized && !isSearching
+      ? {
+          businessDate,
+          department:
+            departmentFilter === "all" ? undefined : departmentFilter,
+        }
+      : "skip",
+    { initialNumItems: 50 }
   );
 
   const searchResults = useQuery(
     api.orders.searchWorklist,
-    statusInitialized && isSearching ? { term: trimmedSearch, businessDate } : "skip"
+    bucketInitialized && isSearching
+      ? { term: trimmedSearch, businessDate }
+      : "skip"
   );
 
-  const orders = isSearching ? searchResults ?? [] : pagedOrders;
-
   const collectSample = useMutation(api.orders.collectSample);
-  const collectLabSamples = useMutation(api.orders.collectLabSamples);
-
   const canCollectAll = me?.role === "lab" || me?.role === "admin";
   const isDoctor = me?.role === "doctor";
 
@@ -126,22 +118,96 @@ export function WorklistPage() {
     );
   }
 
-  // Count pending orders per labNo in the currently loaded page to show quick batch action.
-  const pendingCountByLab = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const order of orders) {
-      if (order.status === "pending_sample") {
-        map.set(order.labNo, (map.get(order.labNo) ?? 0) + 1);
+  const allOrders = isSearching ? searchResults ?? [] : pagedOrders;
+
+  const counts = useMemo(() => {
+    let now = 0;
+    let waiting = 0;
+    let done = 0;
+    for (const order of allOrders) {
+      const b = bucketForOrder(order);
+      if (b === "now") now += 1;
+      else if (b === "waiting") waiting += 1;
+      else done += 1;
+    }
+    return { now, waiting, done };
+  }, [allOrders]);
+
+  const visibleOrders = useMemo(() => {
+    if (isSearching) return allOrders;
+    return allOrders.filter((order) => bucketForOrder(order) === bucket);
+  }, [allOrders, bucket, isSearching]);
+
+  // Keep a valid active order selected in the desktop split pane.
+  useEffect(() => {
+    if (visibleOrders.length === 0) {
+      setSelectedOrderId(null);
+      return;
+    }
+    if (
+      selectedOrderId &&
+      visibleOrders.some((o) => o._id === selectedOrderId)
+    ) {
+      return;
+    }
+    setSelectedOrderId(visibleOrders[0]._id);
+  }, [visibleOrders, selectedOrderId]);
+
+  // Keyboard shortcuts: Cmd/Ctrl+K or opd:focus-search -> focus search; Alt+J/K (or J/K outside inputs) -> step queue.
+  const queueNavRef = useRef({ visibleOrders, selectedOrderId });
+  queueNavRef.current = { visibleOrders, selectedOrderId };
+
+  useEffect(() => {
+    function focusSearch() {
+      searchInputRef.current?.focus();
+    }
+    function handleKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        focusSearch();
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (key !== "j" && key !== "k") return;
+
+      const target = event.target as HTMLElement | null;
+      const inEditable =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        Boolean(target?.isContentEditable);
+
+      if (!event.altKey && inEditable) return;
+
+      const { visibleOrders: list, selectedOrderId: current } =
+        queueNavRef.current;
+      if (list.length === 0) return;
+
+      event.preventDefault();
+      const idx = list.findIndex((o) => o._id === current);
+      if (key === "j") {
+        const nextIdx = idx === -1 ? 0 : Math.min(list.length - 1, idx + 1);
+        setSelectedOrderId(list[nextIdx]._id);
+      } else {
+        const prevIdx = idx === -1 ? 0 : Math.max(0, idx - 1);
+        setSelectedOrderId(list[prevIdx]._id);
       }
     }
-    return map;
-  }, [orders]);
 
-  function showNotice(kind: "success" | "error", text: string) {
-    setNotice({ kind, text, nonce: Date.now() });
-  }
+    window.addEventListener("keydown", handleKey);
+    window.addEventListener("opd:focus-search", focusSearch);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("opd:focus-search", focusSearch);
+    };
+  }, []);
 
-  async function handleCollectOne(order: Doc<"orders">) {
+  async function handleCollectOne(
+    event: React.MouseEvent,
+    order: Doc<"orders">
+  ) {
+    event.stopPropagation();
     if (isOffline) return;
     setNotice(null);
     setBusyOrderId(order._id);
@@ -150,299 +216,297 @@ export function WorklistPage() {
         orderId: order._id,
         expectedVersion: order.version,
       });
-      showNotice(
-        "success",
-        `Sample collected for ${order.serviceCode} (${order.labNo}).`
-      );
+      setNotice({
+        kind: "success",
+        text:
+          order.department === "radiology" || order.department === "procedure"
+            ? `Started ${order.serviceCode} (${order.labNo}).`
+            : `Collected ${order.serviceCode} (${order.labNo}).`,
+        nonce: Date.now(),
+      });
+      setSelectedOrderId(order._id);
     } catch (err) {
-      showNotice("error", extractErrorMessage(err, "Could not collect sample."));
+      setNotice({
+        kind: "error",
+        text: extractErrorMessage(err, "Could not collect sample."),
+        nonce: Date.now(),
+      });
     } finally {
       setBusyOrderId(null);
     }
   }
 
-  async function handleCollectLab(labNo: string) {
-    if (isOffline) return;
-    setNotice(null);
-    setBusyLabNo(labNo);
-    try {
-      const res = await collectLabSamples({ labNo });
-      showNotice(
-        "success",
-        `Collected ${res.collectedCount} sample${res.collectedCount === 1 ? "" : "s"} for ${labNo}.`
-      );
-    } catch (err) {
-      showNotice("error", extractErrorMessage(err, "Could not collect samples."));
-    } finally {
-      setBusyLabNo(null);
+  function nextOrderIdAfter(currentId: Id<"orders"> | null): Id<"orders"> | null {
+    if (!currentId) return null;
+    const nowList = allOrders.filter(
+      (o) =>
+        o._id !== currentId &&
+        (o.status === "sample_collected" || o.status === "draft_entered")
+    );
+    return nowList[0]?._id ?? null;
+  }
+
+  const nextAfterSelected = nextOrderIdAfter(selectedOrderId);
+
+  function handleSignedAndNext() {
+    if (nextAfterSelected) {
+      setSelectedOrderId(nextAfterSelected);
     }
   }
 
-  function clearFilters() {
-    setBusinessDate(todayIst);
-    setStatusFilter("all");
-    setDepartmentFilter("all");
-    setSearchTerm("");
+  function handleRowSelect(orderId: Id<"orders">) {
+    setSelectedOrderId(orderId);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      navigate(`/result-entry?orderId=${orderId}`);
+    }
   }
 
   const loading =
-    !statusInitialized ||
+    !bucketInitialized ||
     (isSearching
       ? searchResults === undefined
       : listStatus === "LoadingFirstPage");
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE2E6]">
-        <div className="flex flex-wrap items-center gap-6">
-          <h1 className="pb-3 text-[20px] leading-[28px] font-semibold text-[#111C21]">
-            Worklist
-          </h1>
-
-          <div
-            className="flex flex-wrap items-center gap-1"
-            role="tablist"
-            aria-label="Order status filter"
-          >
-            {STATUS_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                type="button"
-                role="tab"
-                aria-selected={statusFilter === tab.value}
-                onClick={() => setStatusFilter(tab.value)}
-                className={cn(
-                  "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium whitespace-nowrap transition-colors duration-[120ms] cursor-pointer",
-                  statusFilter === tab.value
-                    ? "border-[#0B5D6B] text-[#111C21]"
-                    : "border-transparent text-[#43535B] hover:text-[#111C21]"
-                )}
+    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)]">
+      {/* Left 360px Queue Pane */}
+      <aside className="flex min-h-0 flex-col border-r border-[#E8E5DF] bg-[#F8F7F4]">
+        <div className="space-y-3 border-b border-[#E8E5DF] px-4 py-4">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-[18px] leading-6 font-semibold text-[#1C1917]">
+              Worklist
+            </h1>
+            <Select
+              value={departmentFilter}
+              disabled={isSearching}
+              onValueChange={(value) =>
+                setDepartmentFilter(value as "all" | ServiceDepartmentValue)
+              }
+            >
+              <SelectTrigger
+                className="h-7 w-[140px] border-[#E8E5DF] bg-white px-2 text-[12px]"
+                aria-label="Filter by department"
               >
-                {tab.label}
-              </button>
-            ))}
+                <SelectValue placeholder="All depts" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All depts</SelectItem>
+                {WORKLIST_DEPARTMENTS.map((dept) => (
+                  <SelectItem key={dept} value={dept}>
+                    {DEPARTMENT_LABELS[dept]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <SegmentedControl
+            ariaLabel="Worklist bucket"
+            size="sm"
+            fullWidth
+            value={bucket}
+            onChange={(val) => {
+              setBucket(val);
+              setSearchTerm("");
+            }}
+            options={[
+              { value: "now", label: "Now", count: counts.now },
+              { value: "waiting", label: "Waiting", count: counts.waiting },
+              { value: "done", label: "Done", count: counts.done },
+            ]}
+          />
+
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[#6B655E]"
+              strokeWidth={1.6}
+            />
+            <Input
+              ref={searchInputRef}
+              type="search"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Lab No, UHID, name, or test"
+              aria-label="Search orders by Lab No, UHID, name, or test"
+              className="h-8 bg-white pl-8 text-[13px]"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isSearching}
+              onClick={() => setBusinessDate(todayIst)}
+              className={cn(
+                "rounded-[5px] px-2 py-1 text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-50",
+                businessDate === todayIst
+                  ? "bg-white text-[#1C1917] shadow-[0_1px_2px_rgba(28,25,23,0.06)]"
+                  : "text-[#57534E] hover:text-[#1C1917]"
+              )}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              disabled={isSearching}
+              onClick={() => setBusinessDate(yesterdayIst)}
+              className={cn(
+                "rounded-[5px] px-2 py-1 text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-50",
+                businessDate === yesterdayIst
+                  ? "bg-white text-[#1C1917] shadow-[0_1px_2px_rgba(28,25,23,0.06)]"
+                  : "text-[#57534E] hover:text-[#1C1917]"
+              )}
+            >
+              Yesterday
+            </button>
+            <Input
+              type="date"
+              value={businessDate}
+              disabled={isSearching}
+              onChange={(e) => {
+                if (e.target.value) setBusinessDate(e.target.value);
+              }}
+              aria-label="Business date (IST)"
+              className="ml-auto h-7 w-[138px] bg-white px-2 tabular-nums text-[12px]"
+            />
           </div>
         </div>
-      </div>
 
-      {/* Date, search, and department filter bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant={businessDate === todayIst ? "secondary" : "ghost"}
-            size="sm"
-            disabled={isSearching}
-            onClick={() => setBusinessDate(todayIst)}
-            className={cn(businessDate === todayIst && "text-[#111C21]")}
-          >
-            Today
-          </Button>
-          <Button
-            variant={businessDate === yesterdayIst ? "secondary" : "ghost"}
-            size="sm"
-            disabled={isSearching}
-            onClick={() => setBusinessDate(yesterdayIst)}
-            className={cn(businessDate === yesterdayIst && "text-[#111C21]")}
-          >
-            Yesterday
-          </Button>
-          <Input
-            type="date"
-            value={businessDate}
-            disabled={isSearching}
-            onChange={(e) => {
-              if (e.target.value) setBusinessDate(e.target.value);
-            }}
-            aria-label="Business date (IST)"
-            className="h-8 w-[150px] tabular-nums text-[13px]"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            type="search"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Lab No, UHID, name, or test"
-            aria-label="Search orders by Lab No, UHID, patient name, or test"
-            className="h-8 w-[240px] text-[13px]"
-          />
-
-          <Select
-            value={departmentFilter}
-            disabled={isSearching}
-            onValueChange={(value) =>
-              setDepartmentFilter(value as "all" | ServiceDepartmentValue)
-            }
-          >
-            <SelectTrigger className="h-8 w-[165px] text-[13px]" aria-label="Filter by department">
-              <SelectValue placeholder="All departments" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All departments</SelectItem>
-              {WORKLIST_DEPARTMENTS.map((dept) => (
-                <SelectItem key={dept} value={dept}>
-                  {DEPARTMENT_LABELS[dept]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      {notice && (
-        <div
-          key={notice.nonce}
-          role={notice.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "rounded-[6px] border px-4 py-2 text-[14px]",
-            notice.kind === "error"
-              ? "border-[#F3C4C0] bg-[#FDF2F2] text-[#B42318]"
-              : "opd-feedback-wash border-[#DCE2E6] bg-white text-[#111C21]"
-          )}
-        >
-          {notice.text}
-        </div>
-      )}
-
-      <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead>Lab No</TableHead>
-              <TableHead>Patient</TableHead>
-              <TableHead>Test</TableHead>
-              <TableHead>Sample</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading &&
-              Array.from({ length: 5 }).map((_, index) => (
-                <TableRow key={index} className="hover:bg-transparent">
-                  <TableCell colSpan={6}>
-                    <div className="opd-skel h-6 w-full" />
-                  </TableCell>
-                </TableRow>
-              ))}
-
-            {!loading && orders.length === 0 && (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={6} className="py-10 text-center">
-                  <div className="flex flex-col items-center gap-2 text-[14px] text-[#64747C]">
-                    <span>No orders match these filters.</span>
-                    <Button variant="link" size="sm" onClick={clearFilters}>
-                      Clear filters
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
+        {notice && (
+          <div
+            key={notice.nonce}
+            role={notice.kind === "error" ? "alert" : "status"}
+            className={cn(
+              "border-b border-[#E8E5DF] px-4 py-2 text-[12px]",
+              notice.kind === "error"
+                ? "bg-[#FAEDEC] text-[#8E2420]"
+                : "bg-[#ECF4F0] text-[#275A44]"
             )}
+          >
+            {notice.text}
+          </div>
+        )}
 
-            {orders.map((order) => {
-              const labPendingCount = pendingCountByLab.get(order.labNo) ?? 0;
-              const isBusy =
-                busyOrderId === order._id || busyLabNo === order.labNo;
-
-              return (
-                <TableRow key={order._id}>
-                  <TableCell className="tabular-nums font-medium text-[#111C21] whitespace-nowrap">
-                    {order.labNo}
-                  </TableCell>
-                  <TableCell>
-                    <div className="font-medium text-[#111C21]">
-                      {order.patientSnapshot.fullName}
-                    </div>
-                    <div className="tabular-nums text-[12px] text-[#64747C] whitespace-nowrap">
-                      {order.patientSnapshot.ageLabel} /{" "}
-                      {formatGenderShort(order.patientSnapshot.gender)} ·{" "}
-                      {order.patientSnapshot.uhid}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="text-[#111C21]">{order.serviceName}</div>
-                    <div className="text-[12px] text-[#64747C]">
-                      {order.serviceCode} · {DEPARTMENT_LABELS[order.department]}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-[#43535B] whitespace-nowrap">
-                    {order.sampleType ?? "—"}
-                  </TableCell>
-                  <TableCell>
-                    {order.status === "cancelled" ? (
-                      <Badge variant="destructive" className="opd-status-fade">
-                        {ORDER_STATUS_LABELS[order.status]}
-                      </Badge>
-                    ) : (
-                      <span className="opd-status-fade text-[#111C21] whitespace-nowrap">
-                        {ORDER_STATUS_LABELS[order.status]}
-                      </span>
+        {/* Compact 2-line queue rows */}
+        <div className="min-h-0 flex-1 overflow-y-auto bg-white">
+          {loading ? (
+            <div className="space-y-2.5 p-4" aria-busy="true">
+              <div className="opd-skel h-12 w-full" />
+              <div className="opd-skel h-12 w-full" />
+              <div className="opd-skel h-12 w-full" />
+            </div>
+          ) : visibleOrders.length === 0 ? (
+            <div className="px-5 py-10 text-center text-[13px] text-[#6B655E]">
+              {isSearching
+                ? `No orders matching "${trimmedSearch}".`
+                : bucket === "now"
+                  ? "No collected or draft orders right now."
+                  : bucket === "waiting"
+                    ? "No orders waiting for sample collection."
+                    : "No completed or cancelled orders for this date."}
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E8E5DF]">
+              {visibleOrders.map((order) => {
+                const active = order._id === selectedOrderId;
+                return (
+                  <div
+                    key={order._id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleRowSelect(order._id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleRowSelect(order._id);
+                      }
+                    }}
+                    className={cn(
+                      "relative flex flex-col gap-1 px-4 py-3 text-left transition-colors duration-[120ms] cursor-pointer",
+                      active
+                        ? "bg-[#EDF4F3]"
+                        : "bg-white hover:bg-[#F5F3EF]"
                     )}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    {order.status === "pending_sample" && canStartOrder(order) && (
-                      <div className="flex justify-end items-center gap-3">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={isOffline || isBusy}
-                          onClick={() => void handleCollectOne(order)}
-                        >
-                          {busyOrderId === order._id
-                            ? "Collecting..."
-                            : order.department === "radiology" ||
-                                order.department === "procedure"
-                              ? "Start"
-                              : "Collect sample"}
-                        </Button>
-                        {canCollectAll && labPendingCount > 1 && (
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-0 bottom-0 left-0 w-[2.5px] bg-[#1F5C58]"
+                      />
+                    )}
+
+                    {/* Line 1: Patient + Age/Sex + Status dot */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 truncate text-[13px] font-medium text-[#1C1917]">
+                        {order.patientSnapshot.fullName}
+                        <span className="ml-1.5 font-normal tabular-nums text-[#6B655E]">
+                          {order.patientSnapshot.ageLabel} ·{" "}
+                          {formatGenderShort(order.patientSnapshot.gender)}
+                        </span>
+                      </div>
+                      <StatusDot
+                        tone={orderStatusTone(order.status)}
+                        label={ORDER_STATUS_LABELS[order.status]}
+                        className="shrink-0 text-[11px]"
+                      />
+                    </div>
+
+                    {/* Line 2: Service + Lab No + inline Collect button */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 truncate text-[12px] text-[#57534E]">
+                        <span>{order.serviceName}</span>
+                        <span className="opd-mono ml-1.5 text-[11px] text-[#6B655E]">
+                          {order.labNo}
+                        </span>
+                      </div>
+
+                      {order.status === "pending_sample" &&
+                        canStartOrder(order) && (
                           <Button
-                            variant="link"
+                            variant="outline"
                             size="sm"
-                            disabled={isOffline || isBusy}
-                            onClick={() => void handleCollectLab(order.labNo)}
+                            className="h-6 shrink-0 px-2 text-[11px]"
+                            disabled={isOffline || busyOrderId === order._id}
+                            onClick={(e) => void handleCollectOne(e, order)}
                           >
-                            All ({labPendingCount})
+                            {busyOrderId === order._id
+                              ? "..."
+                              : order.department === "radiology" ||
+                                  order.department === "procedure"
+                                ? "Start"
+                                : "Collect"}
                           </Button>
                         )}
-                      </div>
-                    )}
-                    {order.status === "pending_sample" && !canStartOrder(order) && (
-                      <span className="text-[13px] text-[#64747C]">
-                        Awaiting sample
-                      </span>
-                    )}
-                    {(order.status === "sample_collected" ||
-                      order.status === "draft_entered") && (
-                      <Button variant="link" size="sm" asChild>
-                        <Link to={`/result-entry?orderId=${order._id}`}>
-                          Open result
-                        </Link>
-                      </Button>
-                    )}
-                    {order.status === "signed_off" && (
-                      <Button variant="link" size="sm" asChild>
-                        <Link to={`/result-entry?orderId=${order._id}`}>
-                          View / Print
-                        </Link>
-                      </Button>
-                    )}
-                    {order.status === "cancelled" && (
-                      <span className="text-[13px] text-[#64747C]">—</span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
-        {!isSearching && listStatus === "CanLoadMore" && (
-          <div className="flex justify-center border-t border-[#DCE2E6] py-3">
-            <Button variant="outline" size="sm" onClick={() => loadMore(25)}>
-              Load more
-            </Button>
+          {!isSearching && listStatus === "CanLoadMore" && (
+            <div className="flex justify-center border-t border-[#E8E5DF] py-3">
+              <Button variant="outline" size="sm" onClick={() => loadMore(50)}>
+                Load more
+              </Button>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Right Live Editor / Sign-Off Pane (desktop split master-detail) */}
+      <section className="hidden min-h-0 min-w-0 flex-col bg-white lg:flex">
+        {selectedOrderId ? (
+          <ResultEntryWorkspace
+            orderId={selectedOrderId}
+            embedded
+            onSelectOrder={(nextId) => setSelectedOrderId(nextId)}
+            hasNextOrder={Boolean(nextAfterSelected)}
+            onSignedAndNext={handleSignedAndNext}
+          />
+        ) : (
+          <div className="flex flex-1 items-center justify-center p-10 text-center text-[14px] text-[#6B655E]">
+            Select an order on the left to enter results or sign off.
           </div>
         )}
       </section>

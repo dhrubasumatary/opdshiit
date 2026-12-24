@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { ArrowLeft, Printer } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -7,13 +8,13 @@ import {
   DEPARTMENT_LABELS,
   formatGenderShort,
   ORDER_STATUS_LABELS,
+  type OrderStatusValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { useIsOffline } from "../components/OfflineBanner";
 import { PatientStrip } from "../components/PatientStrip";
 import { ReportPrintSheet } from "../components/ReportPrintSheet";
 import { SimpleRichEditor } from "../components/SimpleRichEditor";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -24,10 +25,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { Keycap, StatusDot, type StatusTone } from "../components/ui/status-dot";
 import { formatIstDateTime } from "../lib/format";
 import { sanitizeReportHtml } from "../lib/sanitizeHtml";
 import { useIstToday } from "../lib/useIstToday";
 import { cn } from "../lib/utils";
+
+export function orderStatusTone(status: OrderStatusValue): StatusTone {
+  switch (status) {
+    case "signed_off":
+      return "ok";
+    case "sample_collected":
+      return "info";
+    case "draft_entered":
+      return "info";
+    case "pending_sample":
+      return "warn";
+    case "cancelled":
+      return "crit";
+  }
+}
 
 export function ResultEntryPage() {
   const [searchParams] = useSearchParams();
@@ -58,9 +75,9 @@ function ResultEntryQueue() {
   const queue = [...drafts, ...collected];
 
   return (
-    <div className="mx-auto max-w-[760px] space-y-4 px-5 py-8">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-[20px] leading-[28px] font-semibold text-[#111C21]">
+    <div className="mx-auto max-w-[760px] space-y-5 px-8 py-8">
+      <div className="flex items-center justify-between gap-3 border-b border-[#E8E5DF] pb-4">
+        <h1 className="text-[20px] leading-[28px] font-semibold text-[#1C1917]">
           Result entry queue
         </h1>
         <Button variant="outline" size="sm" asChild>
@@ -68,44 +85,60 @@ function ResultEntryQueue() {
         </Button>
       </div>
 
-      <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
-        {loading ? (
-          <div className="space-y-3 p-5" aria-busy="true">
-            <div className="opd-skel h-7 w-full" />
-            <div className="opd-skel h-7 w-full" />
-          </div>
-        ) : queue.length === 0 ? (
-          <div className="px-5 py-8 text-[14px] text-[#64747C]">
-            No collected or draft orders awaiting results for {todayIst}.
-          </div>
-        ) : (
-          <div className="divide-y divide-[#DCE2E6]">
-            {queue.map((ord) => (
-              <Link
-                key={ord._id}
-                to={`/result-entry?orderId=${ord._id}`}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px] transition-colors duration-[120ms] hover:bg-[#EEF2F5]"
-              >
-                <div>
-                  <div className="font-medium text-[#111C21]">
-                    {ord.serviceName}
-                  </div>
-                  <div className="tabular-nums text-[12px] text-[#64747C] whitespace-nowrap">
-                    {ord.labNo} · {ord.patientSnapshot.fullName} ·{" "}
+      {loading ? (
+        <div className="space-y-3" aria-busy="true">
+          <div className="opd-skel h-12 w-full" />
+          <div className="opd-skel h-12 w-full" />
+        </div>
+      ) : queue.length === 0 ? (
+        <p className="py-8 text-[14px] text-[#6B655E]">
+          No collected or draft orders awaiting results for {todayIst}.
+        </p>
+      ) : (
+        <div className="divide-y divide-[#E8E5DF] border-y border-[#E8E5DF]">
+          {queue.map((ord) => (
+            <Link
+              key={ord._id}
+              to={`/result-entry?orderId=${ord._id}`}
+              className="flex flex-wrap items-center justify-between gap-3 px-2 py-3 text-[14px] transition-colors duration-[120ms] hover:bg-[#F5F3EF]"
+            >
+              <div>
+                <div className="font-medium text-[#1C1917]">{ord.serviceName}</div>
+                <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#6B655E]">
+                  <span className="opd-mono text-[11px]">{ord.labNo}</span>
+                  <span>·</span>
+                  <span>{ord.patientSnapshot.fullName}</span>
+                  <span>·</span>
+                  <span className="opd-mono text-[11px]">
                     {ord.patientSnapshot.uhid}
-                  </div>
+                  </span>
                 </div>
-                <Badge variant="secondary">{ORDER_STATUS_LABELS[ord.status]}</Badge>
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
+              </div>
+              <StatusDot
+                tone={orderStatusTone(ord.status)}
+                label={ORDER_STATUS_LABELS[ord.status]}
+              />
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
+export function ResultEntryWorkspace({
+  orderId,
+  embedded = false,
+  onSelectOrder,
+  onSignedAndNext,
+  hasNextOrder = false,
+}: {
+  orderId: Id<"orders">;
+  embedded?: boolean;
+  onSelectOrder?: (nextOrderId: Id<"orders">) => void;
+  onSignedAndNext?: () => void;
+  hasNextOrder?: boolean;
+}) {
   const me = useQuery(api.users.me);
   const isOffline = useIsOffline();
   const reportData = useQuery(api.reports.getByOrder, { orderId });
@@ -187,7 +220,7 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
     }
   }, [latestVersion, selectedTemplateCode, defaultTemplate]);
 
-  // Auto-load the default template once per editable fresh order so staff can type immediately.
+  // Auto-load the default template once per editable fresh order.
   useEffect(() => {
     if (!order || !me || !defaultTemplate || latestVersion) return;
     const isEditableRole = me.role === "lab" || me.role === "doctor";
@@ -201,6 +234,25 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
       setSelectedTemplateCode(defaultTemplate.code);
     }
   }, [order, me, defaultTemplate, latestVersion, contentHtml]);
+
+  const originalSignedAt = useMemo(() => {
+    const firstSigned = [...versions]
+      .reverse()
+      .find((v) => v.status === "signed_off" && !v.isAmendment);
+    return firstSigned?.signedOffAt;
+  }, [versions]);
+
+  function showNotice(kind: "success" | "error", text: string) {
+    setNotice({ kind, text, nonce: Date.now() });
+  }
+
+  function applySelectedTemplate() {
+    if (!activeTemplates || !selectedTemplateCode) return;
+    const tpl = activeTemplates.find((t) => t.code === selectedTemplateCode);
+    if (!tpl) return;
+    setContentHtml(tpl.contentHtml);
+    showNotice("success", `Loaded template ${tpl.code}.`);
+  }
 
   async function handleCollectSample() {
     if (!order || isOffline) return;
@@ -224,18 +276,6 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
     }
   }
 
-  function showNotice(kind: "success" | "error", text: string) {
-    setNotice({ kind, text, nonce: Date.now() });
-  }
-
-  function applySelectedTemplate() {
-    if (!activeTemplates || !selectedTemplateCode) return;
-    const tpl = activeTemplates.find((t) => t.code === selectedTemplateCode);
-    if (!tpl) return;
-    setContentHtml(tpl.contentHtml);
-    showNotice("success", `Loaded template ${tpl.code}.`);
-  }
-
   async function handleSaveDraft() {
     if (!order || isOffline) return;
     setNotice(null);
@@ -255,7 +295,7 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
     }
   }
 
-  async function handleSignOff() {
+  async function handleSignOff(advance = false) {
     if (!order || isOffline) return;
     setNotice(null);
     setBusy("sign");
@@ -266,7 +306,11 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
         contentHtml,
         templateCode: selectedTemplateCode || undefined,
       });
-      showNotice("success", `Signed off v${res.versionNumber}.`);
+      if (advance && onSignedAndNext) {
+        onSignedAndNext();
+      } else {
+        showNotice("success", `Signed off v${res.versionNumber}.`);
+      }
     } catch (err) {
       showNotice("error", extractErrorMessage(err, "Could not sign off report."));
     } finally {
@@ -300,16 +344,52 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
     }
   }
 
-  const originalSignedAt = useMemo(() => {
-    const firstSigned = [...versions]
-      .reverse()
-      .find((v) => v.status === "signed_off" && !v.isAmendment);
-    return firstSigned?.signedOffAt;
-  }, [versions]);
+  const shortcutRef = useRef({
+    canSign: false,
+    canSaveDraft: false,
+    printOpen: false,
+    handleSignOff,
+    handleSaveDraft,
+    hasNextOrder,
+  });
+
+  const isDoctor = me?.role === "doctor";
+  const isLab = me?.role === "lab";
+  const isAdmin = me?.role === "admin";
+  const isEditableDraft =
+    order !== null &&
+    (order.status === "sample_collected" || order.status === "draft_entered") &&
+    (isLab || isDoctor);
+
+  shortcutRef.current = {
+    canSign: isEditableDraft && isDoctor && !isOffline && busy === null,
+    canSaveDraft: isEditableDraft && isLab && !isOffline && busy === null,
+    printOpen,
+    handleSignOff,
+    handleSaveDraft,
+    hasNextOrder,
+  };
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key !== "Enter") return;
+      const state = shortcutRef.current;
+      if (state.printOpen) return;
+      if (state.canSign) {
+        event.preventDefault();
+        void state.handleSignOff(state.hasNextOrder);
+      } else if (state.canSaveDraft) {
+        event.preventDefault();
+        void state.handleSaveDraft();
+      }
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, []);
 
   if (reportData === undefined) {
     return (
-      <div className="mx-auto max-w-[960px] px-5 py-8 space-y-4" aria-busy="true">
+      <div className="space-y-4 p-6" aria-busy="true">
         <div className="opd-skel h-12 w-full" />
         <div className="opd-skel h-72 w-full rounded-[8px]" />
       </div>
@@ -318,26 +398,19 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
 
   if (order === null) {
     return (
-      <div className="mx-auto max-w-[760px] px-5 py-8">
-        <div className="rounded-[8px] border border-[#DCE2E6] bg-white p-6 space-y-3">
-          <p className="text-[14px] text-[#B42318]">Order was not found.</p>
+      <div className="space-y-3 p-8">
+        <p className="text-[14px] text-[#8E2420]">Order was not found.</p>
+        {!embedded && (
           <Button variant="outline" size="sm" asChild>
             <Link to="/worklist">Back to Worklist</Link>
           </Button>
-        </div>
+        )}
       </div>
     );
   }
 
-  const isDoctor = me?.role === "doctor";
-  const isLab = me?.role === "lab";
-  const isAdmin = me?.role === "admin";
-  const isEditableDraft =
-    (order.status === "sample_collected" || order.status === "draft_entered") &&
-    (isLab || isDoctor);
   const canAmend = order.status === "signed_off" && isDoctor;
   const editorEditable = isEditableDraft || (canAmend && amendMode);
-
   const canCollectCurrentOrder =
     order.status === "pending_sample" &&
     (isLab ||
@@ -346,8 +419,9 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
         (order.department === "radiology" || order.department === "procedure")));
 
   return (
-    <div className="flex flex-col">
+    <div className="flex h-full min-h-0 flex-col bg-white">
       <PatientStrip
+        compact={embedded}
         patient={{
           name: order.patientSnapshot.fullName,
           ageLabel: order.patientSnapshot.ageLabel,
@@ -357,57 +431,90 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
         }}
       />
 
-      <div className="mx-auto w-full max-w-[960px] space-y-5 px-5 py-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Scrollable Editor Body */}
+      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-[20px] leading-[28px] font-semibold text-[#111C21]">
+              <h1 className="text-[19px] leading-[26px] font-semibold text-[#1C1917]">
                 {order.serviceName}
               </h1>
-              {order.status === "cancelled" ? (
-                <Badge variant="destructive">{ORDER_STATUS_LABELS[order.status]}</Badge>
-              ) : (
-                <Badge variant="secondary">{ORDER_STATUS_LABELS[order.status]}</Badge>
-              )}
+              <StatusDot
+                tone={orderStatusTone(order.status)}
+                label={ORDER_STATUS_LABELS[order.status]}
+              />
             </div>
-            <p className="mt-0.5 tabular-nums text-[13px] text-[#64747C]">
-              {order.labNo} · {order.serviceCode} ·{" "}
-              {DEPARTMENT_LABELS[order.department]}
-              {order.sampleType ? ` · ${order.sampleType}` : ""}
-              {order.sampleCollectedAt
-                ? ` · Sample: ${formatIstDateTime(order.sampleCollectedAt)}`
-                : ""}
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-[#6B655E]">
+              <span className="opd-mono text-[11px]">{order.labNo}</span>
+              <span>·</span>
+              <span className="opd-mono text-[11px]">{order.serviceCode}</span>
+              <span>·</span>
+              <span>{DEPARTMENT_LABELS[order.department]}</span>
+              {order.sampleType && (
+                <>
+                  <span>·</span>
+                  <span>{order.sampleType}</span>
+                </>
+              )}
+              {order.sampleCollectedAt && (
+                <>
+                  <span>·</span>
+                  <span className="tabular-nums">
+                    Sample {formatIstDateTime(order.sampleCollectedAt)}
+                  </span>
+                </>
+              )}
             </p>
           </div>
 
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/worklist">Back to Worklist</Link>
-          </Button>
+          {!embedded && (
+            <Button variant="ghost" size="sm" asChild>
+              <Link to="/worklist">
+                <ArrowLeft className="size-3.5" strokeWidth={1.6} />
+                Worklist
+              </Link>
+            </Button>
+          )}
         </div>
 
         {/* Sibling tests on the same Lab No */}
         {siblings && siblings.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-[#DCE2E6] pb-3">
-            <span className="mr-1.5 text-[12px] font-medium text-[#64747C]">
-              Same Lab No:
-            </span>
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E8E5DF] pb-3.5">
+            <span className="mr-1 text-[12px] text-[#6B655E]">Same Lab No</span>
             {siblings.map((sib) => {
               const active = sib._id === order._id;
-              return (
+              const chipClass = cn(
+                "inline-flex items-center gap-1.5 rounded-[999px] border px-2.5 py-1 text-[12px] font-medium transition-colors duration-[120ms] cursor-pointer",
+                active
+                  ? "border-[#1F5C58] bg-[#EDF4F3] text-[#1C1917]"
+                  : "border-[#E8E5DF] bg-[#F8F7F4] text-[#57534E] hover:bg-[#F2F0EC] hover:text-[#1C1917]"
+              );
+              const content = (
+                <>
+                  <StatusDot
+                    tone={orderStatusTone(sib.status)}
+                    label={ORDER_STATUS_LABELS[sib.status]}
+                    dotOnly
+                  />
+                  <span className="opd-mono text-[11px]">{sib.serviceCode}</span>
+                </>
+              );
+              return onSelectOrder ? (
+                <button
+                  key={sib._id}
+                  type="button"
+                  onClick={() => onSelectOrder(sib._id)}
+                  className={chipClass}
+                >
+                  {content}
+                </button>
+              ) : (
                 <Link
                   key={sib._id}
                   to={`/result-entry?orderId=${sib._id}`}
-                  className={cn(
-                    "rounded-[6px] border px-2.5 py-1 text-[13px] font-medium transition-colors duration-[120ms]",
-                    active
-                      ? "border-[#0B5D6B] bg-[#E6F2F4] text-[#111C21]"
-                      : "border-[#DCE2E6] bg-white text-[#43535B] hover:bg-[#EEF2F5]"
-                  )}
+                  className={chipClass}
                 >
-                  {sib.serviceCode}
-                  <span className="ml-1.5 text-[11px] font-normal text-[#64747C]">
-                    ({ORDER_STATUS_LABELS[sib.status]})
-                  </span>
+                  {content}
                 </Link>
               );
             })}
@@ -419,10 +526,10 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
             key={notice.nonce}
             role={notice.kind === "error" ? "alert" : "status"}
             className={cn(
-              "rounded-[6px] border px-4 py-2 text-[14px]",
+              "rounded-[6px] border px-3.5 py-2 text-[13px]",
               notice.kind === "error"
-                ? "border-[#F3C4C0] bg-[#FDF2F2] text-[#B42318]"
-                : "opd-feedback-wash border-[#DCE2E6] bg-white text-[#111C21]"
+                ? "border-[#E8C5C3] bg-[#FAEDEC] text-[#8E2420]"
+                : "opd-feedback-wash border-[#E8E5DF] bg-[#FAF9F6] text-[#1C1917]"
             )}
           >
             {notice.text}
@@ -430,7 +537,7 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
         )}
 
         {order.status === "pending_sample" && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#F2CFA0] bg-[#FEF6EA] px-4 py-2.5 text-[14px] text-[#9A3D08]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[7px] border border-[#EAD6B4] bg-[#FAF3E6] px-4 py-2.5 text-[13px] text-[#7C4A03]">
             <span>
               {order.department === "radiology" || order.department === "procedure"
                 ? "Order has not been started yet."
@@ -454,218 +561,144 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
           </div>
         )}
 
-        <section className="space-y-4 rounded-[8px] border border-[#DCE2E6] bg-white p-5">
-          {/* Template picker (only while editable) */}
-          {editorEditable && (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Select
-                value={selectedTemplateCode}
-                onValueChange={setSelectedTemplateCode}
-                disabled={isOffline || busy !== null}
-              >
-                <SelectTrigger className="w-[300px]" aria-label="Select template">
-                  <SelectValue placeholder="Choose report template" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(activeTemplates ?? []).length === 0 ? (
-                    <SelectItem value="none" disabled>
-                      No templates in department
+        {/* Template picker */}
+        {editorEditable && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={selectedTemplateCode}
+              onValueChange={setSelectedTemplateCode}
+              disabled={isOffline || busy !== null}
+            >
+              <SelectTrigger className="h-9 w-[290px] text-[13px]" aria-label="Select template">
+                <SelectValue placeholder="Choose report template" />
+              </SelectTrigger>
+              <SelectContent>
+                {(activeTemplates ?? []).length === 0 ? (
+                  <SelectItem value="none" disabled>
+                    No templates in department
+                  </SelectItem>
+                ) : (
+                  (activeTemplates ?? []).map((tpl) => (
+                    <SelectItem key={tpl._id} value={tpl.code}>
+                      {tpl.name} ({tpl.code})
                     </SelectItem>
-                  ) : (
-                    (activeTemplates ?? []).map((tpl) => (
-                      <SelectItem key={tpl._id} value={tpl.code}>
-                        {tpl.name} ({tpl.code})
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!selectedTemplateCode || isOffline || busy !== null}
-                onClick={applySelectedTemplate}
-              >
-                Load template
-              </Button>
-            </div>
-          )}
-
-          {/* Signed banner */}
-          {order.status === "signed_off" && latestVersion && !amendMode && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#DCE2E6] bg-[#F7F9FA] px-3.5 py-2 text-[13px] text-[#43535B]">
-              <span>
-                Signed by{" "}
-                <strong className="text-[#111C21]">
-                  {latestVersion.signedOffByName}
-                </strong>
-                {latestVersion.signedOffQualification
-                  ? ` (${latestVersion.signedOffQualification})`
-                  : ""}
-                {latestVersion.signedOffAt
-                  ? ` · ${formatIstDateTime(latestVersion.signedOffAt)}`
-                  : ""}
-                {latestVersion.isAmendment
-                  ? ` · Amended v${latestVersion.versionNumber}`
-                  : ` · v${latestVersion.versionNumber}`}
-              </span>
-            </div>
-          )}
-
-          {/* Amendment reason box */}
-          {amendMode && (
-            <div className="space-y-1.5 rounded-[6px] border border-[#F2CFA0] bg-[#FEF6EA] p-3.5">
-              <Label htmlFor="amend-reason" className="text-[#9A3D08]">
-                Amendment reason (required — previous signed version stays immutable)
-              </Label>
-              <Input
-                id="amend-reason"
-                value={amendmentReason}
-                onChange={(e) => setAmendmentReason(e.target.value)}
-                placeholder="Explain why this signed report is being amended (min 5 characters)"
-                disabled={isOffline || busy !== null}
-              />
-            </div>
-          )}
-
-          {/* Editor or read-only preview */}
-          {editorEditable ? (
-            <SimpleRichEditor
-              value={contentHtml}
-              onChange={setContentHtml}
-              readOnly={false}
-            />
-          ) : (
-            <div
-              className="opd-report-body min-h-[200px] rounded-[6px] border border-[#DCE2E6] bg-[#F7F9FA] p-5"
-              dangerouslySetInnerHTML={{
-                __html:
-                  contentHtml.trim().length > 0
-                    ? sanitizeReportHtml(contentHtml)
-                    : "<p>No result entered yet.</p>",
-              }}
-            />
-          )}
-
-          {/* Role-aware action bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE2E6] pt-4">
-            <div className="text-[13px] text-[#64747C]">
-              {isAdmin && "View only — admins cannot edit drafts or sign off reports."}
-              {isLab && "Lab role — save drafts here. Only doctors can sign off."}
-              {isDoctor && order.status === "signed_off" && !amendMode && "Signed reports are immutable; use Amend to create a new version."}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {latestVersion && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setPrintVersion(latestVersion);
-                    setPrintOpen(true);
-                  }}
-                >
-                  Print A4
-                </Button>
-              )}
-
-              {isEditableDraft && isLab && (
-                <Button
-                  onClick={() => void handleSaveDraft()}
-                  disabled={isOffline || busy !== null}
-                >
-                  {busy === "draft" ? "Saving..." : "Save draft"}
-                </Button>
-              )}
-
-              {isEditableDraft && isDoctor && (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() => void handleSaveDraft()}
-                    disabled={isOffline || busy !== null}
-                  >
-                    {busy === "draft" ? "Saving..." : "Save draft"}
-                  </Button>
-                  <Button
-                    onClick={() => void handleSignOff()}
-                    disabled={isOffline || busy !== null}
-                  >
-                    {busy === "sign" ? "Signing..." : "Sign off"}
-                  </Button>
-                </>
-              )}
-
-              {canAmend && !amendMode && (
-                <Button
-                  onClick={() => {
-                    setAmendMode(true);
-                    setNotice(null);
-                  }}
-                  disabled={isOffline}
-                >
-                  Amend report
-                </Button>
-              )}
-
-              {canAmend && amendMode && (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setAmendMode(false);
-                      setAmendmentReason("");
-                      if (latestVersion) setContentHtml(latestVersion.contentHtml);
-                    }}
-                    disabled={busy !== null}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={() => void handleAmend()}
-                    disabled={isOffline || busy !== null}
-                  >
-                    {busy === "amend" ? "Signing..." : "Sign amended report"}
-                  </Button>
-                </>
-              )}
-            </div>
+                  ))
+                )}
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9"
+              disabled={!selectedTemplateCode || isOffline || busy !== null}
+              onClick={applySelectedTemplate}
+            >
+              Load template
+            </Button>
           </div>
-        </section>
+        )}
 
-        {/* Immutable version history */}
+        {/* Signed banner */}
+        {order.status === "signed_off" && latestVersion && !amendMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[7px] border border-[#CFE2D8] bg-[#ECF4F0] px-4 py-2 text-[13px] text-[#275A44]">
+            <span>
+              Signed by{" "}
+              <strong className="font-semibold">
+                {latestVersion.signedOffByName}
+              </strong>
+              {latestVersion.signedOffQualification
+                ? ` (${latestVersion.signedOffQualification})`
+                : ""}
+              {latestVersion.signedOffAt
+                ? ` · ${formatIstDateTime(latestVersion.signedOffAt)}`
+                : ""}
+              {latestVersion.isAmendment
+                ? ` · Amended v${latestVersion.versionNumber}`
+                : ` · v${latestVersion.versionNumber}`}
+            </span>
+          </div>
+        )}
+
+        {/* Amendment reason box */}
+        {amendMode && (
+          <div className="space-y-1.5 rounded-[7px] border border-[#EAD6B4] bg-[#FAF3E6] p-3.5">
+            <Label htmlFor="amend-reason" className="text-[#7C4A03]">
+              Amendment reason (required — previous signed version stays immutable)
+            </Label>
+            <Input
+              id="amend-reason"
+              value={amendmentReason}
+              onChange={(e) => setAmendmentReason(e.target.value)}
+              placeholder="Explain why this signed report is being amended (min 5 characters)"
+              disabled={isOffline || busy !== null}
+            />
+          </div>
+        )}
+
+        {/* Editor or read-only preview */}
+        {editorEditable ? (
+          <SimpleRichEditor
+            value={contentHtml}
+            onChange={setContentHtml}
+            readOnly={false}
+          />
+        ) : (
+          <div
+            className="opd-report-body min-h-[200px] rounded-[8px] border border-[#E8E5DF] bg-[#FCFBFA] p-5"
+            dangerouslySetInnerHTML={{
+              __html:
+                contentHtml.trim().length > 0
+                  ? sanitizeReportHtml(contentHtml)
+                  : "<p>No result entered yet.</p>",
+            }}
+          />
+        )}
+
+        {/* Immutable version history (flat hairline section) */}
         {versions.length > 0 && (
-          <div className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
+          <div className="border-t border-[#E8E5DF] pt-4">
             <button
               type="button"
               aria-expanded={versionsOpen}
               onClick={() => setVersionsOpen((open) => !open)}
-              className="flex w-full items-center justify-between px-5 py-3 text-[14px] font-medium text-[#111C21] transition-colors duration-[120ms] hover:bg-[#EEF2F5] cursor-pointer"
+              className="flex w-full items-center justify-between text-[13px] font-medium text-[#57534E] hover:text-[#1C1917] cursor-pointer"
             >
               <span className="tabular-nums">Versions ({versions.length})</span>
-              <span className="text-[#0B5D6B]">{versionsOpen ? "Hide" : "Show"}</span>
+              <span className="text-[#1F5C58]">
+                {versionsOpen ? "Hide" : "Show"}
+              </span>
             </button>
 
             {versionsOpen && (
-              <div className="divide-y divide-[#DCE2E6] border-t border-[#DCE2E6]">
+              <div className="mt-2 divide-y divide-[#E8E5DF] border-y border-[#E8E5DF]">
                 {versions.map((ver) => (
                   <div
                     key={ver._id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]"
+                    className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-[13px]"
                   >
                     <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium tabular-nums text-[#111C21]">
+                      <div className="flex items-center gap-2.5">
+                        <span className="opd-mono text-[12px] font-medium text-[#1C1917]">
                           v{ver.versionNumber}
                         </span>
-                        <Badge variant={ver.isAmendment ? "warning" : "secondary"}>
-                          {ver.isAmendment
-                            ? "Amended"
-                            : ver.status === "signed_off"
-                              ? "Signed"
-                              : "Draft"}
-                        </Badge>
+                        <StatusDot
+                          tone={
+                            ver.isAmendment
+                              ? "warn"
+                              : ver.status === "signed_off"
+                                ? "ok"
+                                : "info"
+                          }
+                          label={
+                            ver.isAmendment
+                              ? "Amended"
+                              : ver.status === "signed_off"
+                                ? "Signed"
+                                : "Draft"
+                          }
+                        />
                       </div>
-                      <div className="tabular-nums text-[12px] text-[#64747C]">
+                      <div className="tabular-nums text-[12px] text-[#6B655E]">
                         {ver.signedOffByName ?? ver.enteredByName} ·{" "}
                         {formatIstDateTime(ver.signedOffAt ?? ver.enteredAt)}
                         {ver.amendmentReason ? ` · ${ver.amendmentReason}` : ""}
@@ -687,6 +720,110 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
             )}
           </div>
         )}
+      </div>
+
+      {/* Calm sticky bottom action bar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E8E5DF] bg-[#FCFBFA] px-6 py-3">
+        <div className="text-[12px] text-[#6B655E]">
+          {isAdmin && "View only — admins cannot edit drafts or sign off."}
+          {isLab && "Lab role — save drafts here. Only doctors can sign off."}
+          {isDoctor &&
+            order.status === "signed_off" &&
+            !amendMode &&
+            "Signed reports are immutable; use Amend to create a new version."}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {latestVersion && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPrintVersion(latestVersion);
+                setPrintOpen(true);
+              }}
+            >
+              <Printer className="size-3.5" strokeWidth={1.6} />
+              Print A4
+            </Button>
+          )}
+
+          {isEditableDraft && isLab && (
+            <Button
+              size="sm"
+              onClick={() => void handleSaveDraft()}
+              disabled={isOffline || busy !== null}
+            >
+              {busy === "draft" ? "Saving..." : "Save draft"}
+            </Button>
+          )}
+
+          {isEditableDraft && isDoctor && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleSaveDraft()}
+                disabled={isOffline || busy !== null}
+              >
+                {busy === "draft" ? "Saving..." : "Save draft"}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => void handleSignOff(hasNextOrder)}
+                disabled={isOffline || busy !== null}
+              >
+                <span>
+                  {busy === "sign"
+                    ? "Signing..."
+                    : hasNextOrder
+                      ? "Sign off & next"
+                      : "Sign off"}
+                </span>
+                <Keycap className="h-[18px] border-white/25 bg-white/10 text-[10px] text-white">
+                  Ctrl+↵
+                </Keycap>
+              </Button>
+            </>
+          )}
+
+          {canAmend && !amendMode && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setAmendMode(true);
+                setNotice(null);
+              }}
+              disabled={isOffline}
+            >
+              Amend report
+            </Button>
+          )}
+
+          {canAmend && amendMode && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setAmendMode(false);
+                  setAmendmentReason("");
+                  if (latestVersion) setContentHtml(latestVersion.contentHtml);
+                }}
+                disabled={busy !== null}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => void handleAmend()}
+                disabled={isOffline || busy !== null}
+              >
+                {busy === "amend" ? "Signing..." : "Sign amended report"}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {printVersion && (

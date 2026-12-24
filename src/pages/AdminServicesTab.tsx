@@ -10,8 +10,9 @@ import {
   type ServiceDepartmentValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { SegmentedControl } from "../components/ui/segmented-control";
+import { StatusDot } from "../components/ui/status-dot";
 import {
   Dialog,
   DialogContent,
@@ -38,7 +39,6 @@ import {
   TableRow,
 } from "../components/ui/table";
 import { formatPaise } from "../lib/format";
-import { cn } from "../lib/utils";
 
 type PackageRow = Doc<"packages"> & {
   includedServices: Array<{ _id: Id<"services">; code: string; name: string }>;
@@ -114,24 +114,16 @@ export function AdminServicesTab({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Button
-            variant={subTab === "services" ? "secondary" : "ghost"}
-            size="sm"
-            onClick={() => setSubTab("services")}
-            className={cn(subTab === "services" && "text-[#111C21]")}
-          >
-            Services
-          </Button>
-          <Button
-            variant={subTab === "packages" ? "secondary" : "ghost"}
-            size="sm"
-            onClick={() => setSubTab("packages")}
-            className={cn(subTab === "packages" && "text-[#111C21]")}
-          >
-            Packages
-          </Button>
-        </div>
+        <SegmentedControl
+          ariaLabel="Catalog section"
+          size="sm"
+          value={subTab}
+          onChange={setSubTab}
+          options={[
+            { value: "services", label: "Services" },
+            { value: "packages", label: "Packages" },
+          ]}
+        />
 
         {subTab === "services" ? (
           <Button
@@ -157,7 +149,7 @@ export function AdminServicesTab({
       </div>
 
       {subTab === "services" ? (
-        <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
+        <section className="border-y border-[#E8E5DF] bg-white">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -181,7 +173,7 @@ export function AdminServicesTab({
 
               {servicesStatus !== "LoadingFirstPage" && services.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="py-8 text-center text-[#64747C]">
+                  <TableCell colSpan={6} className="py-8 text-center text-[#6B655E]">
                     No services configured yet.
                   </TableCell>
                 </TableRow>
@@ -189,21 +181,21 @@ export function AdminServicesTab({
 
               {services.map((svc) => (
                 <TableRow key={svc._id}>
-                  <TableCell className="tabular-nums font-medium text-[#111C21]">
+                  <TableCell className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
                     {svc.code}
                   </TableCell>
-                  <TableCell className="text-[#111C21]">{svc.name}</TableCell>
-                  <TableCell className="text-[#43535B]">
+                  <TableCell className="text-[#1C1917]">{svc.name}</TableCell>
+                  <TableCell className="text-[#57534E] whitespace-nowrap">
                     {DEPARTMENT_LABELS[svc.department]}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums text-[#111C21] whitespace-nowrap">
+                  <TableCell className="text-right tabular-nums text-[#1C1917] whitespace-nowrap">
                     {formatPaise(svc.pricePaise)}
                   </TableCell>
                   <TableCell>
                     {svc.isActive ? (
-                      <span className="text-[#111C21]">Active</span>
+                      <StatusDot tone="ok" label="Active" />
                     ) : (
-                      <Badge variant="destructive">Inactive</Badge>
+                      <StatusDot tone="crit" label="Inactive" />
                     )}
                   </TableCell>
                   <TableCell className="text-right">
@@ -233,7 +225,7 @@ export function AdminServicesTab({
           </Table>
 
           {servicesStatus === "CanLoadMore" && (
-            <div className="flex justify-center border-t border-[#DCE2E6] py-3">
+            <div className="flex justify-center border-t border-[#E8E5DF] py-3">
               <Button
                 variant="outline"
                 size="sm"
@@ -245,7 +237,7 @@ export function AdminServicesTab({
           )}
         </section>
       ) : (
-        <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
+        <section className="border-y border-[#E8E5DF] bg-white">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -269,7 +261,7 @@ export function AdminServicesTab({
 
               {packagesStatus !== "LoadingFirstPage" && packages.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="py-8 text-center text-[#64747C]">
+                  <TableCell colSpan={6} className="py-8 text-center text-[#6B655E]">
                     No packages configured yet.
                   </TableCell>
                 </TableRow>
@@ -277,21 +269,21 @@ export function AdminServicesTab({
 
               {packages.map((pkg) => (
                 <TableRow key={pkg._id}>
-                  <TableCell className="tabular-nums font-medium text-[#111C21]">
+                  <TableCell className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
                     {pkg.code}
                   </TableCell>
-                  <TableCell className="text-[#111C21]">{pkg.name}</TableCell>
-                  <TableCell className="text-[#64747C] text-[13px]">
+                  <TableCell className="text-[#1C1917]">{pkg.name}</TableCell>
+                  <TableCell className="opd-mono text-[11px] text-[#6B655E]">
                     {pkg.includedServices.map((s) => s.code).join(", ")}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums text-[#111C21] whitespace-nowrap">
+                  <TableCell className="text-right tabular-nums text-[#1C1917] whitespace-nowrap">
                     {formatPaise(pkg.pricePaise)}
                   </TableCell>
                   <TableCell>
                     {pkg.isActive ? (
-                      <span className="text-[#111C21]">Active</span>
+                      <StatusDot tone="ok" label="Active" />
                     ) : (
-                      <Badge variant="destructive">Inactive</Badge>
+                      <StatusDot tone="crit" label="Inactive" />
                     )}
                   </TableCell>
                   <TableCell className="text-right">
@@ -321,7 +313,7 @@ export function AdminServicesTab({
           </Table>
 
           {packagesStatus === "CanLoadMore" && (
-            <div className="flex justify-center border-t border-[#DCE2E6] py-3">
+            <div className="flex justify-center border-t border-[#E8E5DF] py-3">
               <Button
                 variant="outline"
                 size="sm"
@@ -518,13 +510,13 @@ function ServiceDialog({
             />
           </div>
 
-          <label className="inline-flex items-center gap-2 text-[14px] text-[#111C21] cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-[14px] text-[#1C1917] cursor-pointer">
             <input
               type="checkbox"
               checked={requiresReport}
               onChange={(e) => setRequiresReport(e.target.checked)}
               disabled={submitting || isOffline}
-              className="size-4 accent-[#0B5D6B]"
+              className="size-4 accent-[#1F5C58]"
             />
             Requires lab / radiology report
           </label>
@@ -532,7 +524,7 @@ function ServiceDialog({
           {error && (
             <div
               role="alert"
-              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] text-[#B42318]"
+              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
             >
               {error}
             </div>
@@ -692,16 +684,16 @@ function PackageDialog({
 
           <div className="space-y-1.5">
             <Label>Included services ({selectedIds.length})</Label>
-            <div className="max-h-44 overflow-y-auto rounded-[6px] border border-[#DCE2E6] divide-y divide-[#DCE2E6]">
+            <div className="max-h-44 overflow-y-auto rounded-[6px] border border-[#E8E5DF] divide-y divide-[#E8E5DF]">
               {(activeServices ?? []).length === 0 ? (
-                <p className="px-3 py-2 text-[14px] text-[#64747C]">
+                <p className="px-3 py-2 text-[14px] text-[#6B655E]">
                   No active services available.
                 </p>
               ) : (
                 (activeServices ?? []).map((svc) => (
                   <label
                     key={svc._id}
-                    className="flex items-center justify-between gap-3 px-3 py-2 text-[14px] hover:bg-[#EEF2F5] cursor-pointer"
+                    className="flex items-center justify-between gap-3 px-3 py-2 text-[14px] hover:bg-[#F5F3EF] cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
                       <input
@@ -709,11 +701,11 @@ function PackageDialog({
                         checked={selectedIds.includes(svc._id)}
                         onChange={() => toggleServiceId(svc._id)}
                         disabled={submitting || isOffline}
-                        className="size-4 accent-[#0B5D6B]"
+                        className="size-4 accent-[#1F5C58]"
                       />
                       <span>{svc.name}</span>
                     </span>
-                    <span className="text-[12px] tabular-nums text-[#64747C]">
+                    <span className="text-[12px] tabular-nums text-[#6B655E]">
                       {svc.code}
                     </span>
                   </label>
@@ -725,7 +717,7 @@ function PackageDialog({
           {error && (
             <div
               role="alert"
-              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] text-[#B42318]"
+              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
             >
               {error}
             </div>

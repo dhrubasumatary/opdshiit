@@ -150,10 +150,10 @@ export function SimpleRichEditor({
   }
 
   return (
-    <div className="overflow-hidden rounded-[6px] border border-[#BFCAD0] bg-white">
+    <div className="overflow-hidden rounded-[8px] border border-[#E8E5DF] bg-white">
       {!readOnly && (
         <div
-          className="flex flex-wrap items-center gap-1 border-b border-[#DCE2E6] bg-[#F7F9FA] px-2 py-1.5"
+          className="flex flex-wrap items-center gap-1 border-b border-[#E8E5DF] bg-[#F2F0EC] px-2.5 py-1.5"
           role="toolbar"
           aria-label="Formatting toolbar"
         >
@@ -166,6 +166,7 @@ export function SimpleRichEditor({
           <ToolbarButton label="Underline" onClick={() => exec("underline")}>
             <span className="underline">U</span>
           </ToolbarButton>
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-[#DDDAD0]" />
           <ToolbarButton label="Heading" onClick={() => exec("formatBlock", "h3")}>
             H3
           </ToolbarButton>
@@ -195,9 +196,9 @@ export function SimpleRichEditor({
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
         className={cn(
-          "opd-report-body p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B5D6B]",
+          "opd-report-body p-5 focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_2px_#1F5C58]",
           minHeightClass,
-          readOnly && "bg-[#F7F9FA]"
+          readOnly && "bg-[#FCFBFA]"
         )}
       />
     </div>
@@ -220,7 +221,7 @@ function ToolbarButton({
       aria-label={label}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className="h-7 rounded-[4px] px-2 text-[13px] font-medium text-[#43535B] transition-colors duration-[120ms] hover:bg-[#EEF2F5] hover:text-[#111C21] cursor-pointer"
+      className="h-7 rounded-[5px] px-2 text-[12px] font-medium text-[#57534E] transition-colors duration-[120ms] hover:bg-white hover:text-[#1C1917] cursor-pointer"
     >
       {children}
     </button>

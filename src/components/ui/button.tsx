@@ -4,24 +4,24 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[6px] text-[14px] leading-5 font-medium transition-colors duration-[120ms] ease-out disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B5D6B] cursor-pointer",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[6px] text-[14px] leading-5 font-medium transition-colors duration-[130ms] ease-[cubic-bezier(0.2,0,0,1)] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 cursor-pointer",
   {
     variants: {
       variant: {
-        default: "bg-[#0B5D6B] text-white hover:bg-[#084954]",
-        destructive: "bg-[#B42318] text-white hover:bg-[#931D14]",
+        default: "bg-[#1F5C58] text-white hover:bg-[#164643]",
+        destructive: "bg-[#9E2A25] text-white hover:bg-[#8E2420]",
         outline:
-          "border border-[#BFCAD0] bg-white text-[#111C21] hover:bg-[#EEF2F5]",
+          "border border-[#8F8980] bg-white text-[#1C1917] hover:bg-[#F5F3EF]",
         secondary:
-          "border border-[#DCE2E6] bg-[#F7F9FA] text-[#43535B] hover:bg-[#EEF2F5] hover:text-[#111C21]",
+          "border border-[#E8E5DF] bg-[#F2F0EC] text-[#57534E] hover:bg-[#EAE7E1] hover:text-[#1C1917]",
         ghost:
-          "text-[#0B5D6B] hover:bg-[#EEF2F5] hover:text-[#084954]",
-        link: "text-[#0B5D6B] hover:text-[#084954] hover:underline underline-offset-4 px-0 h-auto",
+          "text-[#57534E] hover:bg-[#F5F3EF] hover:text-[#1C1917]",
+        link: "text-[#1F5C58] hover:text-[#164643] hover:underline underline-offset-4 px-0 h-auto",
       },
       size: {
         default: "h-[38px] px-4",
         sm: "h-8 px-2.5 text-[13px]",
-        lg: "h-[44px] px-5 text-[15px]",
+        lg: "h-[42px] px-5 text-[14px]",
         icon: "size-9",
       },
     },

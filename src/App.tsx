@@ -14,8 +14,8 @@ import { WorklistPage } from "./pages/WorklistPage";
 
 function FullPageStatus({ message }: { message: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F3F5F7] p-6">
-      <p className="text-[14px] text-[#64747C]">{message}</p>
+    <div className="flex min-h-screen items-center justify-center bg-[#F8F7F4] p-6">
+      <p className="text-[14px] text-[#6B655E]">{message}</p>
     </div>
   );
 }
@@ -32,11 +32,9 @@ function useSessionState() {
 
 function ProtectedRoute({
   screen,
-  bleed = false,
   children,
 }: {
   screen: keyof typeof SCREEN_ACCESS;
-  bleed?: boolean;
   children: React.ReactNode;
 }) {
   const { isAuthenticated, isLoading, user } = useSessionState();
@@ -53,13 +51,13 @@ function ProtectedRoute({
   if (!allowed) {
     return (
       <AppShell user={user}>
-        <div className="mx-auto max-w-[520px] pt-8">
-          <div className="rounded-[8px] border border-[#DCE2E6] bg-white p-6 space-y-4">
+        <div className="mx-auto max-w-[520px] px-8 py-14">
+          <div className="space-y-4 rounded-[8px] border border-[#E8E5DF] bg-[#FCFBFA] p-6">
             <div className="space-y-1">
-              <h1 className="text-[20px] leading-[28px] font-semibold text-[#111C21]">
+              <h1 className="text-[20px] leading-[28px] font-semibold text-[#1C1917]">
                 Access restricted
               </h1>
-              <p className="text-[14px] text-[#64747C]">
+              <p className="text-[14px] text-[#6B655E]">
                 Your role ({user.role}) cannot open this screen.
               </p>
             </div>
@@ -72,11 +70,7 @@ function ProtectedRoute({
     );
   }
 
-  return (
-    <AppShell user={user} bleed={bleed}>
-      {children}
-    </AppShell>
-  );
+  return <AppShell user={user}>{children}</AppShell>;
 }
 
 function HomeRedirect() {
@@ -162,7 +156,7 @@ export default function App() {
       <Route
         path="/front-desk"
         element={
-          <ProtectedRoute screen="frontDesk" bleed>
+          <ProtectedRoute screen="frontDesk">
             <FrontDeskPage />
           </ProtectedRoute>
         }
@@ -178,7 +172,7 @@ export default function App() {
       <Route
         path="/result-entry"
         element={
-          <ProtectedRoute screen="resultEntry" bleed>
+          <ProtectedRoute screen="resultEntry">
             <ResultEntryPage />
           </ProtectedRoute>
         }

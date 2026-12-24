@@ -7,7 +7,7 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
       type={type}
       data-slot="input"
       className={cn(
-        "flex h-[38px] w-full min-w-0 rounded-[6px] border border-[#BFCAD0] bg-white px-3 py-1.5 text-[14px] leading-5 text-[#111C21] transition-colors duration-[120ms] placeholder:text-[#64747C] hover:border-[#93A5AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B5D6B] disabled:cursor-not-allowed disabled:bg-[#F7F9FA] disabled:text-[#64747C]",
+        "flex h-[38px] w-full min-w-0 rounded-[6px] border border-[#8F8980] bg-white px-3 py-1.5 text-[14px] leading-5 text-[#1C1917] transition-colors duration-[130ms] placeholder:text-[#6B655E] hover:border-[#57534E] disabled:cursor-not-allowed disabled:border-[#E8E5DF] disabled:bg-[#F2F0EC] disabled:text-[#6B655E]",
         className
       )}
       {...props}

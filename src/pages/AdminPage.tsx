@@ -14,7 +14,6 @@ import { useIsOffline } from "../components/OfflineBanner";
 import { AdminDailyCollectionTab } from "./AdminDailyCollectionTab";
 import { AdminServicesTab } from "./AdminServicesTab";
 import { AdminTemplatesTab } from "./AdminTemplatesTab";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -26,13 +25,8 @@ import {
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
+import { SegmentedControl } from "../components/ui/segmented-control";
+import { StatusDot } from "../components/ui/status-dot";
 import {
   Table,
   TableBody,
@@ -71,7 +65,9 @@ export function AdminPage() {
     "staff" | "services" | "templates" | "collection" | "audit"
   >("staff");
   const [roleFilter, setRoleFilter] = useState<"all" | AppRole>("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">(
+    "all"
+  );
   const [notice, setNotice] = useState<{
     kind: "success" | "error";
     text: string;
@@ -139,92 +135,31 @@ export function AdminPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE2E6]">
-        <div className="flex items-center gap-6">
-          <h1 className="pb-3 text-[20px] leading-[28px] font-semibold text-[#111C21]">
+    <div className="space-y-6 px-8 py-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E8E5DF] pb-4">
+        <div className="flex flex-wrap items-center gap-5">
+          <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.01em] text-[#1C1917]">
             Admin
           </h1>
-          <div className="flex items-center gap-1" role="tablist" aria-label="Admin sections">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "staff"}
-              onClick={() => setActiveTab("staff")}
-              className={cn(
-                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium transition-colors duration-[120ms] cursor-pointer",
-                activeTab === "staff"
-                  ? "border-[#0B5D6B] text-[#111C21]"
-                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
-              )}
-            >
-              Staff
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "services"}
-              onClick={() => setActiveTab("services")}
-              className={cn(
-                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium transition-colors duration-[120ms] cursor-pointer",
-                activeTab === "services"
-                  ? "border-[#0B5D6B] text-[#111C21]"
-                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
-              )}
-            >
-              Services
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "templates"}
-              onClick={() => setActiveTab("templates")}
-              className={cn(
-                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium transition-colors duration-[120ms] cursor-pointer",
-                activeTab === "templates"
-                  ? "border-[#0B5D6B] text-[#111C21]"
-                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
-              )}
-            >
-              Templates
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "collection"}
-              onClick={() => setActiveTab("collection")}
-              className={cn(
-                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium whitespace-nowrap transition-colors duration-[120ms] cursor-pointer",
-                activeTab === "collection"
-                  ? "border-[#0B5D6B] text-[#111C21]"
-                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
-              )}
-            >
-              Daily collection
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "audit"}
-              onClick={() => setActiveTab("audit")}
-              className={cn(
-                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium transition-colors duration-[120ms] cursor-pointer",
-                activeTab === "audit"
-                  ? "border-[#0B5D6B] text-[#111C21]"
-                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
-              )}
-            >
-              Audit log
-            </button>
-          </div>
+
+          <SegmentedControl
+            ariaLabel="Admin sections"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: "staff", label: "Staff" },
+              { value: "services", label: "Services" },
+              { value: "templates", label: "Templates" },
+              { value: "collection", label: "Daily collection" },
+              { value: "audit", label: "Audit log" },
+            ]}
+          />
         </div>
 
         {activeTab === "staff" && (
-          <div className="pb-2.5">
-            <Button onClick={() => setCreateOpen(true)} disabled={isOffline}>
-              Add staff
-            </Button>
-          </div>
+          <Button onClick={() => setCreateOpen(true)} disabled={isOffline}>
+            Add staff
+          </Button>
         )}
       </div>
 
@@ -233,10 +168,10 @@ export function AdminPage() {
           key={notice.nonce}
           role={notice.kind === "error" ? "alert" : "status"}
           className={cn(
-            "rounded-[6px] border px-4 py-2.5 text-[14px]",
+            "rounded-[6px] border px-4 py-2 text-[13px]",
             notice.kind === "error"
-              ? "border-[#F3C4C0] bg-[#FDF2F2] text-[#B42318]"
-              : "opd-feedback-wash border-[#DCE2E6] bg-white text-[#111C21]"
+              ? "border-[#E8C5C3] bg-[#FAEDEC] text-[#8E2420]"
+              : "opd-feedback-wash border-[#E8E5DF] bg-[#FAF9F6] text-[#1C1917]"
           )}
         >
           {notice.text}
@@ -244,43 +179,36 @@ export function AdminPage() {
       )}
 
       {activeTab === "staff" ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Select
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedControl
+              ariaLabel="Filter by role"
+              size="sm"
               value={roleFilter}
-              onValueChange={(value) => setRoleFilter(value as "all" | AppRole)}
-            >
-              <SelectTrigger className="w-[150px]" aria-label="Filter by role">
-                <SelectValue placeholder="All roles" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All roles</SelectItem>
-                {ROLES.map((role) => (
-                  <SelectItem key={role} value={role}>
-                    {ROLE_LABELS[role]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onChange={setRoleFilter}
+              options={[
+                { value: "all", label: "All roles" },
+                ...ROLES.map((role) => ({
+                  value: role,
+                  label: ROLE_LABELS[role],
+                })),
+              ]}
+            />
 
-            <Select
+            <SegmentedControl
+              ariaLabel="Filter by status"
+              size="sm"
               value={statusFilter}
-              onValueChange={(value) =>
-                setStatusFilter(value as "all" | "active" | "inactive")
-              }
-            >
-              <SelectTrigger className="w-[150px]" aria-label="Filter by status">
-                <SelectValue placeholder="All statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="inactive">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
+              onChange={setStatusFilter}
+              options={[
+                { value: "all", label: "All" },
+                { value: "active", label: "Active" },
+                { value: "inactive", label: "Inactive" },
+              ]}
+            />
           </div>
 
-          <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
+          <section className="border-y border-[#E8E5DF] bg-white">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -304,7 +232,7 @@ export function AdminPage() {
 
                 {staffStatus !== "LoadingFirstPage" && staffRows.length === 0 && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={6} className="py-8 text-center text-[#64747C]">
+                    <TableCell colSpan={6} className="py-10 text-center text-[#6B655E]">
                       No staff accounts match these filters.
                     </TableCell>
                   </TableRow>
@@ -315,38 +243,38 @@ export function AdminPage() {
                   const busy = actionBusyId === row._id;
                   return (
                     <TableRow key={row._id}>
-                      <TableCell className="font-medium text-[#111C21]">
+                      <TableCell className="font-medium text-[#1C1917]">
                         <div>
                           {row.name}
                           {isSelf && (
-                            <span className="ml-1.5 font-normal text-[#64747C]">
+                            <span className="ml-1.5 font-normal text-[#6B655E]">
                               (you)
                             </span>
                           )}
                         </div>
                         {row.role === "doctor" &&
                           (row.qualification || row.registrationNo) && (
-                            <div className="tabular-nums text-[12px] font-normal text-[#64747C]">
+                            <div className="opd-mono text-[11px] font-normal text-[#6B655E]">
                               {[row.qualification, row.registrationNo]
                                 .filter(Boolean)
                                 .join(" · ")}
                             </div>
                           )}
                       </TableCell>
-                      <TableCell className="text-[#43535B]">{row.username}</TableCell>
-                      <TableCell className="text-[#43535B]">
+                      <TableCell className="opd-mono text-[12px] text-[#57534E]">
+                        {row.username}
+                      </TableCell>
+                      <TableCell className="text-[#57534E]">
                         {ROLE_LABELS[row.role]}
                       </TableCell>
                       <TableCell>
                         {row.isActive ? (
-                          <span className="opd-status-fade text-[#111C21]">Active</span>
+                          <StatusDot tone="ok" label="Active" />
                         ) : (
-                          <Badge variant="destructive" className="opd-status-fade">
-                            Inactive
-                          </Badge>
+                          <StatusDot tone="crit" label="Inactive" />
                         )}
                       </TableCell>
-                      <TableCell className="tabular-nums text-[#64747C] whitespace-nowrap">
+                      <TableCell className="tabular-nums text-[13px] text-[#6B655E] whitespace-nowrap">
                         {formatIstDateTime(row.updatedAt)}
                       </TableCell>
                       <TableCell className="text-right">
@@ -384,7 +312,7 @@ export function AdminPage() {
                             <Button
                               variant="link"
                               disabled={busy || isOffline}
-                              onClick={() => handleToggleActive(row, true)}
+                              onClick={() => void handleToggleActive(row, true)}
                             >
                               Reactivate
                             </Button>
@@ -398,7 +326,7 @@ export function AdminPage() {
             </Table>
 
             {staffStatus === "CanLoadMore" && (
-              <div className="flex justify-center border-t border-[#DCE2E6] py-3">
+              <div className="flex justify-center border-t border-[#E8E5DF] py-3">
                 <Button variant="outline" size="sm" onClick={() => loadMoreStaff(20)}>
                   Load more
                 </Button>
@@ -413,7 +341,7 @@ export function AdminPage() {
       ) : activeTab === "collection" ? (
         <AdminDailyCollectionTab isOffline={isOffline} onNotice={showNotice} />
       ) : (
-        <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
+        <section className="border-y border-[#E8E5DF] bg-white">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -435,29 +363,33 @@ export function AdminPage() {
 
               {auditStatus !== "LoadingFirstPage" && auditRows.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={4} className="py-8 text-center text-[#64747C]">
-                    No account audit entries yet.
+                  <TableCell colSpan={4} className="py-10 text-center text-[#6B655E]">
+                    No audit entries yet.
                   </TableCell>
                 </TableRow>
               )}
 
               {auditRows.map((entry) => (
                 <TableRow key={entry._id}>
-                  <TableCell className="tabular-nums text-[#64747C] whitespace-nowrap">
+                  <TableCell className="tabular-nums text-[13px] text-[#6B655E] whitespace-nowrap">
                     {formatIstDateTime(entry.createdAt)}
                   </TableCell>
-                  <TableCell className="text-[#111C21]">{entry.actorName}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{entry.action}</Badge>
+                  <TableCell className="text-[#1C1917] whitespace-nowrap">
+                    {entry.actorName}
                   </TableCell>
-                  <TableCell className="text-[#43535B]">{entry.summary}</TableCell>
+                  <TableCell>
+                    <span className="opd-mono text-[11px] text-[#57534E]">
+                      {entry.action}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-[#57534E]">{entry.summary}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
 
           {auditStatus === "CanLoadMore" && (
-            <div className="flex justify-center border-t border-[#DCE2E6] py-3">
+            <div className="flex justify-center border-t border-[#E8E5DF] py-3">
               <Button variant="outline" size="sm" onClick={() => loadMoreAudit(20)}>
                 Load more
               </Button>
@@ -470,7 +402,9 @@ export function AdminPage() {
         open={createOpen}
         isOffline={isOffline}
         onOpenChange={setCreateOpen}
-        onSuccess={(username) => showNotice("success", `Created staff account "${username}".`)}
+        onSuccess={(username) =>
+          showNotice("success", `Created staff account "${username}".`)
+        }
       />
 
       <ResetPasswordDialog
@@ -504,7 +438,9 @@ export function AdminPage() {
             <DialogDescription>
               {deactivateTarget && (
                 <>
-                  {deactivateTarget.name} ({deactivateTarget.username}) will be signed out immediately and blocked from signing in until reactivated.
+                  {deactivateTarget.name} ({deactivateTarget.username}) will be
+                  signed out immediately and blocked from signing in until
+                  reactivated.
                 </>
               )}
             </DialogDescription>
@@ -513,7 +449,9 @@ export function AdminPage() {
             <Button
               variant="outline"
               onClick={() => setDeactivateTarget(null)}
-              disabled={deactivateTarget !== null && actionBusyId === deactivateTarget._id}
+              disabled={
+                deactivateTarget !== null && actionBusyId === deactivateTarget._id
+              }
             >
               Cancel
             </Button>
@@ -632,7 +570,8 @@ function CreateStaffDialog({
         <DialogHeader>
           <DialogTitle>Add staff</DialogTitle>
           <DialogDescription>
-            Create an account with one role and an initial password (minimum {MIN_PASSWORD_LENGTH} characters).
+            Create an account with one role and an initial password (minimum{" "}
+            {MIN_PASSWORD_LENGTH} characters).
           </DialogDescription>
         </DialogHeader>
 
@@ -659,23 +598,19 @@ function CreateStaffDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="staff-role">Role</Label>
-            <Select
+            <Label>Role</Label>
+            <SegmentedControl
+              ariaLabel="Staff role"
+              fullWidth
+              size="sm"
               value={role}
-              onValueChange={(value) => setRole(value as AppRole)}
+              onChange={setRole}
               disabled={submitting || isOffline}
-            >
-              <SelectTrigger id="staff-role">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ROLES.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {ROLE_LABELS[item]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={ROLES.map((item) => ({
+                value: item,
+                label: ROLE_LABELS[item],
+              }))}
+            />
           </div>
 
           <div className="space-y-1.5">
@@ -719,7 +654,7 @@ function CreateStaffDialog({
           {error && (
             <div
               role="alert"
-              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] leading-5 text-[#B42318]"
+              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
             >
               {error}
             </div>
@@ -812,7 +747,8 @@ function ResetPasswordDialog({
           <DialogDescription>
             {target && (
               <>
-                Set a new password for {target.name} ({target.username}). Active sessions are revoked immediately.
+                Set a new password for {target.name} ({target.username}). Active
+                sessions are revoked immediately.
                 {isSelf && " You will need to sign in again."}
               </>
             )}
@@ -835,7 +771,7 @@ function ResetPasswordDialog({
           {error && (
             <div
               role="alert"
-              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] leading-5 text-[#B42318]"
+              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
             >
               {error}
             </div>
@@ -958,7 +894,7 @@ function EditCredentialsDialog({
           {error && (
             <div
               role="alert"
-              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] leading-5 text-[#B42318]"
+              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
             >
               {error}
             </div>

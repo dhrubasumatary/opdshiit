@@ -35,9 +35,9 @@ export function OfflineBanner({ message }: { message: string }) {
   return (
     <div
       role="status"
-      className="border-b border-[#F2CFA0] bg-[#FEF6EA] text-[#9A3D08]"
+      className="border-b border-[#EAD6B4] bg-[#FAF3E6] text-[#7C4A03]"
     >
-      <div className="mx-auto max-w-[960px] px-5 py-2 text-[14px] leading-5 font-medium">
+      <div className="px-6 py-2 text-[13px] leading-5 font-medium">
         {message}
       </div>
     </div>

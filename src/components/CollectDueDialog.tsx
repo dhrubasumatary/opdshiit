@@ -23,13 +23,7 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "./ui/select";
+import { SegmentedControl } from "./ui/segmented-control";
 
 export function CollectDueDialog({
   bill,
@@ -122,8 +116,9 @@ export function CollectDueDialog({
           <DialogDescription>
             {bill && (
               <span className="tabular-nums">
-                {bill.billNo} · {bill.patientSnapshot.fullName} · Remaining due{" "}
-                <strong className="text-[#9A3D08]">
+                <span className="opd-mono text-[12px]">{bill.billNo}</span> ·{" "}
+                {bill.patientSnapshot.fullName} · Remaining{" "}
+                <strong className="text-[#7C4A03]">
                   {formatPaise(bill.duePaise)}
                 </strong>
               </span>
@@ -132,42 +127,34 @@ export function CollectDueDialog({
         </DialogHeader>
 
         <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="due-amount">Amount (₹)</Label>
-              <Input
-                id="due-amount"
-                type="text"
-                inputMode="decimal"
-                autoFocus
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                className="text-right tabular-nums"
-                disabled={submitting || isOffline}
-              />
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="due-amount">Amount (₹)</Label>
+            <Input
+              id="due-amount"
+              type="text"
+              inputMode="decimal"
+              autoFocus
+              value={amountInput}
+              onChange={(e) => setAmountInput(e.target.value)}
+              className="text-right tabular-nums"
+              disabled={submitting || isOffline}
+            />
+          </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="due-mode">Payment mode</Label>
-              <Select
-                value={paymentMode}
-                onValueChange={(value) =>
-                  setPaymentMode(value as PaymentModeValue)
-                }
-                disabled={submitting || isOffline}
-              >
-                <SelectTrigger id="due-mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PAYMENT_MODES.map((mode) => (
-                    <SelectItem key={mode} value={mode}>
-                      {PAYMENT_MODE_LABELS[mode]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="space-y-1.5">
+            <Label>Payment mode</Label>
+            <SegmentedControl
+              ariaLabel="Payment mode"
+              fullWidth
+              size="sm"
+              value={paymentMode}
+              onChange={setPaymentMode}
+              disabled={submitting || isOffline}
+              options={PAYMENT_MODES.map((mode) => ({
+                value: mode,
+                label: PAYMENT_MODE_LABELS[mode],
+              }))}
+            />
           </div>
 
           {paymentMode !== "cash" && (
@@ -187,7 +174,7 @@ export function CollectDueDialog({
           {error && (
             <div
               role="alert"
-              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] text-[#B42318]"
+              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
             >
               {error}
             </div>

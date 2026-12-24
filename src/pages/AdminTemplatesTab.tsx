@@ -9,8 +9,8 @@ import {
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { SimpleRichEditor } from "../components/SimpleRichEditor";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { StatusDot } from "../components/ui/status-dot";
 import {
   Dialog,
   DialogContent,
@@ -76,7 +76,7 @@ export function AdminTemplatesTab({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[14px] text-[#64747C]">
+        <p className="text-[13px] text-[#6B655E]">
           Rich text and table templates used in Result entry (editable without code changes).
         </p>
         <Button
@@ -90,7 +90,7 @@ export function AdminTemplatesTab({
         </Button>
       </div>
 
-      <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
+      <section className="border-y border-[#E8E5DF] bg-white">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -114,7 +114,7 @@ export function AdminTemplatesTab({
 
             {status !== "LoadingFirstPage" && templates.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={6} className="py-8 text-center text-[#64747C]">
+                <TableCell colSpan={6} className="py-8 text-center text-[#6B655E]">
                   No report templates configured yet.
                 </TableCell>
               </TableRow>
@@ -122,28 +122,28 @@ export function AdminTemplatesTab({
 
             {templates.map((tpl) => (
               <TableRow key={tpl._id}>
-                <TableCell className="tabular-nums font-medium text-[#111C21] whitespace-nowrap">
+                <TableCell className="opd-mono text-[12px] font-medium text-[#1C1917] whitespace-nowrap">
                   {tpl.code}
                 </TableCell>
                 <TableCell>
-                  <div className="text-[#111C21]">{tpl.name}</div>
+                  <div className="text-[#1C1917]">{tpl.name}</div>
                   {tpl.serviceCode && (
-                    <div className="tabular-nums text-[12px] text-[#64747C] whitespace-nowrap">
+                    <div className="opd-mono text-[11px] text-[#6B655E] whitespace-nowrap">
                       {tpl.serviceCode}
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="text-[#43535B] whitespace-nowrap">
+                <TableCell className="text-[#57534E] whitespace-nowrap">
                   {DEPARTMENT_LABELS[tpl.department]}
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
                   {tpl.isActive ? (
-                    <span className="text-[#111C21]">Active</span>
+                    <StatusDot tone="ok" label="Active" />
                   ) : (
-                    <Badge variant="destructive">Inactive</Badge>
+                    <StatusDot tone="crit" label="Inactive" />
                   )}
                 </TableCell>
-                <TableCell className="tabular-nums text-[#64747C] whitespace-nowrap">
+                <TableCell className="tabular-nums text-[13px] text-[#6B655E] whitespace-nowrap">
                   {formatIstDateTime(tpl.updatedAt)}
                 </TableCell>
                 <TableCell className="text-right">
@@ -173,7 +173,7 @@ export function AdminTemplatesTab({
         </Table>
 
         {status === "CanLoadMore" && (
-          <div className="flex justify-center border-t border-[#DCE2E6] py-3">
+          <div className="flex justify-center border-t border-[#E8E5DF] py-3">
             <Button variant="outline" size="sm" onClick={() => loadMore(25)}>
               Load more
             </Button>
@@ -330,7 +330,7 @@ function TemplateDialog({
               <button
                 type="button"
                 onClick={() => setRawHtmlMode((mode) => !mode)}
-                className="text-[12px] font-medium text-[#0B5D6B] hover:underline cursor-pointer"
+                className="text-[12px] font-medium text-[#1F5C58] hover:underline cursor-pointer"
               >
                 {rawHtmlMode ? "Visual editor" : "Edit HTML"}
               </button>
@@ -341,7 +341,7 @@ function TemplateDialog({
                 value={contentHtml}
                 onChange={(e) => setContentHtml(e.target.value)}
                 rows={10}
-                className="w-full rounded-[6px] border border-[#BFCAD0] bg-white p-3 font-mono text-[13px] text-[#111C21]"
+                className="opd-mono w-full rounded-[6px] border border-[#8F8980] bg-white p-3 text-[13px] text-[#1C1917]"
                 disabled={submitting || isOffline}
               />
             ) : (
@@ -359,7 +359,7 @@ function TemplateDialog({
           {error && (
             <div
               role="alert"
-              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] text-[#B42318]"
+              className="rounded-[6px] border border-[#E8C5C3] bg-[#FAEDEC] px-3 py-2 text-[13px] text-[#8E2420]"
             >
               {error}
             </div>
