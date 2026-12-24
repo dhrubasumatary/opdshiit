@@ -37,9 +37,11 @@ const NAV_ITEMS: ReadonlyArray<{
 
 export function AppShell({
   user,
+  bleed = false,
   children,
 }: {
   user: CurrentUser;
+  bleed?: boolean;
   children: React.ReactNode;
 }) {
   const { signOut } = useAuthActions();
@@ -100,7 +102,13 @@ export function AppShell({
 
       <OfflineBanner message="Offline — showing last loaded data. Changes are paused until connection returns." />
 
-      <main className="mx-auto w-full max-w-[960px] flex-1 px-5 py-8">
+      <main
+        className={
+          bleed
+            ? "w-full flex-1"
+            : "mx-auto w-full max-w-[960px] flex-1 px-5 py-8"
+        }
+      >
         {children}
       </main>
     </div>

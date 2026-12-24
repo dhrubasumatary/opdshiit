@@ -16,6 +16,7 @@ export async function recordAuditLog(
       previousRole?: string;
       isActive?: boolean;
       via?: string;
+      uhid?: string;
     };
   }
 ): Promise<void> {

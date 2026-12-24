@@ -32,9 +32,11 @@ function useSessionState() {
 
 function ProtectedRoute({
   screen,
+  bleed = false,
   children,
 }: {
   screen: keyof typeof SCREEN_ACCESS;
+  bleed?: boolean;
   children: React.ReactNode;
 }) {
   const { isAuthenticated, isLoading, user } = useSessionState();
@@ -70,7 +72,11 @@ function ProtectedRoute({
     );
   }
 
-  return <AppShell user={user}>{children}</AppShell>;
+  return (
+    <AppShell user={user} bleed={bleed}>
+      {children}
+    </AppShell>
+  );
 }
 
 function HomeRedirect() {
@@ -100,6 +106,10 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
         return "You cannot deactivate your own active admin account.";
       case "USER_NOT_FOUND":
         return "User account was not found.";
+      case "PATIENT_NOT_FOUND":
+        return "Patient record was not found.";
+      case "VERSION_CONFLICT":
+        return "This patient was updated by someone else. Reload and try again.";
       default:
         return data;
     }
@@ -124,7 +134,7 @@ export default function App() {
       <Route
         path="/front-desk"
         element={
-          <ProtectedRoute screen="frontDesk">
+          <ProtectedRoute screen="frontDesk" bleed>
             <FrontDeskPage />
           </ProtectedRoute>
         }

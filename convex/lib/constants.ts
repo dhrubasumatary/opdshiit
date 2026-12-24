@@ -4,6 +4,9 @@ export const MAX_PASSWORD_LENGTH = 100;
 export const ROLES = ["admin", "reception", "lab", "doctor"] as const;
 export type AppRole = (typeof ROLES)[number];
 
+export const PATIENT_GENDERS = ["male", "female", "other"] as const;
+export type PatientGenderValue = (typeof PATIENT_GENDERS)[number];
+
 export const SCREEN_ACCESS = {
   frontDesk: ["reception", "admin"],
   worklist: ["lab", "doctor", "admin"],
@@ -69,4 +72,66 @@ export function validateAppPassword(password: string): string | null {
 
 export function isRoleAllowed(role: AppRole, allowed: readonly AppRole[]): boolean {
   return allowed.includes(role);
+}
+
+export function formatPatientAgeLabel(patient: {
+  ageYears: number;
+  ageMonths?: number;
+  ageDays?: number;
+}): string {
+  if (patient.ageYears > 0) {
+    return `${patient.ageYears}Y`;
+  }
+  if (patient.ageMonths && patient.ageMonths > 0) {
+    return `${patient.ageMonths}M`;
+  }
+  return `${patient.ageDays ?? 0}D`;
+}
+
+export function formatGenderShort(gender: PatientGenderValue): string {
+  switch (gender) {
+    case "male":
+      return "M";
+    case "female":
+      return "F";
+    case "other":
+      return "O";
+  }
+}
+
+/**
+ * Parses compact prototype age input like "34", "34Y", "6M", or "12D".
+ */
+export function parseCompactAge(raw: string): {
+  ageYears: number;
+  ageMonths?: number;
+  ageDays?: number;
+} | null {
+  const match = /^(\d{1,3})\s*([yYmMdD])?$/.exec(raw.trim());
+  if (!match) {
+    return null;
+  }
+  const value = Number(match[1]);
+  const unit = (match[2] ?? "y").toLowerCase();
+  if (!Number.isInteger(value) || value <= 0) {
+    return null;
+  }
+  if (unit === "y") {
+    return value <= 130 ? { ageYears: value } : null;
+  }
+  if (unit === "m") {
+    return value <= 11 ? { ageYears: 0, ageMonths: value } : null;
+  }
+  return value <= 31 ? { ageYears: 0, ageDays: value } : null;
+}
+
+export function normalizeIndianMobile(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    return digits.slice(1);
+  }
+  return digits;
 }

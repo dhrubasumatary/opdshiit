@@ -13,6 +13,9 @@ import type * as lib_accounts from "../lib/accounts.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_constants from "../lib/constants.js";
+import type * as lib_dates from "../lib/dates.js";
+import type * as lib_sequences from "../lib/sequences.js";
+import type * as patients from "../patients.js";
 import type * as seed from "../seed.js";
 import type * as users from "../users.js";
 
@@ -28,6 +31,9 @@ declare const fullApi: ApiFromModules<{
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;
   "lib/constants": typeof lib_constants;
+  "lib/dates": typeof lib_dates;
+  "lib/sequences": typeof lib_sequences;
+  patients: typeof patients;
   seed: typeof seed;
   users: typeof users;
 }>;
