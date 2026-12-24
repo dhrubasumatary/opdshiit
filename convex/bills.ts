@@ -283,6 +283,7 @@ export const create = mutation({
       items: resolvedItems,
       grossPaise,
       discountPaise: totalDiscountPaise,
+      hasDiscount: totalDiscountPaise > 0,
       discountCategory: args.discountCategory?.trim() || undefined,
       discountApprover: args.discountApprover?.trim() || undefined,
       homeCollector: args.homeCollector?.trim() || undefined,
@@ -409,6 +410,14 @@ export const cancel = mutation({
 
     if (linkedOrders.some((order) => order.status === "signed_off")) {
       throw new ConvexError("CANNOT_CANCEL_SIGNED_BILL");
+    }
+
+    const dueSettlements = await ctx.db
+      .query("duePayments")
+      .withIndex("by_billId", (q) => q.eq("billId", billId))
+      .take(1);
+    if (dueSettlements.length > 0) {
+      throw new ConvexError("CANNOT_CANCEL_BILL_WITH_DUE_PAYMENTS");
     }
 
     const now = Date.now();

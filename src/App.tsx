@@ -122,6 +122,10 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
         return "This bill has already been cancelled.";
       case "CANNOT_CANCEL_SIGNED_BILL":
         return "Cannot cancel a bill with a signed-off report.";
+      case "CANNOT_CANCEL_BILL_WITH_DUE_PAYMENTS":
+        return "Cannot cancel a bill that has later due payments recorded.";
+      case "NO_DUE_BALANCE":
+        return "This bill has no remaining due balance.";
       case "ORDER_NOT_FOUND":
         return "Order was not found.";
       case "INVALID_ORDER_TRANSITION":

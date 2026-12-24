@@ -9,6 +9,7 @@ export type DailyCounterDelta = {
   discountPaiseDelta: number;
   netPaiseDelta: number;
   collectedPaiseDelta: number;
+  oldDuesCollectedPaiseDelta?: number;
   duePaiseDelta: number;
   cancelledPaiseDelta: number;
   paymentMode: PaymentMode;
@@ -17,7 +18,7 @@ export type DailyCounterDelta = {
 
 /**
  * Maintains O(1) daily collection rollups per IST business date.
- * Updates run inside the same mutation transaction as bill creation/cancellation.
+ * Updates run inside the same mutation transaction as bill/due writes.
  */
 export async function applyDailyCounterDelta(
   ctx: MutationCtx,
@@ -28,6 +29,7 @@ export async function applyDailyCounterDelta(
     .withIndex("by_businessDate", (q) => q.eq("businessDate", delta.businessDate))
     .unique();
 
+  const oldDuesDelta = delta.oldDuesCollectedPaiseDelta ?? 0;
   const now = Date.now();
   if (existing === null) {
     const byPaymentMode = {
@@ -47,6 +49,7 @@ export async function applyDailyCounterDelta(
       discountPaise: delta.discountPaiseDelta,
       netPaise: delta.netPaiseDelta,
       collectedPaise: delta.collectedPaiseDelta,
+      oldDuesCollectedPaise: oldDuesDelta,
       duePaise: delta.duePaiseDelta,
       cancelledPaise: delta.cancelledPaiseDelta,
       byPaymentMode,
@@ -66,6 +69,8 @@ export async function applyDailyCounterDelta(
     discountPaise: existing.discountPaise + delta.discountPaiseDelta,
     netPaise: existing.netPaise + delta.netPaiseDelta,
     collectedPaise: existing.collectedPaise + delta.collectedPaiseDelta,
+    oldDuesCollectedPaise:
+      (existing.oldDuesCollectedPaise ?? 0) + oldDuesDelta,
     duePaise: existing.duePaise + delta.duePaiseDelta,
     cancelledPaise: existing.cancelledPaise + delta.cancelledPaiseDelta,
     byPaymentMode: nextByMode,

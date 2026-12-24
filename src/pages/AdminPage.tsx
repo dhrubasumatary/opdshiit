@@ -11,6 +11,7 @@ import {
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { useIsOffline } from "../components/OfflineBanner";
+import { AdminDailyCollectionTab } from "./AdminDailyCollectionTab";
 import { AdminServicesTab } from "./AdminServicesTab";
 import { AdminTemplatesTab } from "./AdminTemplatesTab";
 import { Badge } from "../components/ui/badge";
@@ -65,7 +66,7 @@ export function AdminPage() {
   const isOffline = useIsOffline();
 
   const [activeTab, setActiveTab] = useState<
-    "staff" | "services" | "templates" | "audit"
+    "staff" | "services" | "templates" | "collection" | "audit"
   >("staff");
   const [roleFilter, setRoleFilter] = useState<"all" | AppRole>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
@@ -181,6 +182,20 @@ export function AdminPage() {
               )}
             >
               Templates
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "collection"}
+              onClick={() => setActiveTab("collection")}
+              className={cn(
+                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium whitespace-nowrap transition-colors duration-[120ms] cursor-pointer",
+                activeTab === "collection"
+                  ? "border-[#0B5D6B] text-[#111C21]"
+                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
+              )}
+            >
+              Daily collection
             </button>
             <button
               type="button"
@@ -371,6 +386,8 @@ export function AdminPage() {
         <AdminServicesTab isOffline={isOffline} onNotice={showNotice} />
       ) : activeTab === "templates" ? (
         <AdminTemplatesTab isOffline={isOffline} onNotice={showNotice} />
+      ) : activeTab === "collection" ? (
+        <AdminDailyCollectionTab isOffline={isOffline} onNotice={showNotice} />
       ) : (
         <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
           <Table>

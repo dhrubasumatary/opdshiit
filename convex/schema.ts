@@ -222,6 +222,7 @@ export default defineSchema({
     ),
     grossPaise: v.number(),
     discountPaise: v.number(),
+    hasDiscount: v.optional(v.boolean()),
     discountCategory: v.optional(v.string()),
     discountApprover: v.optional(v.string()),
     homeCollector: v.optional(v.string()),
@@ -249,7 +250,14 @@ export default defineSchema({
   })
     .index("by_billNo", ["billNo"])
     .index("by_patient_createdAt", ["patientId", "createdAt"])
+    .index("by_businessDate_createdAt", ["businessDate", "createdAt"])
     .index("by_businessDate_status", ["businessDate", "status", "createdAt"])
+    .index("by_businessDate_hasDiscount", [
+      "businessDate",
+      "hasDiscount",
+      "createdAt",
+    ])
+    .index("by_status_createdAt", ["status", "createdAt"])
     .index("by_idempotencyKey", ["idempotencyKey"]),
 
   dailyCounters: defineTable({
@@ -260,6 +268,7 @@ export default defineSchema({
     discountPaise: v.number(),
     netPaise: v.number(),
     collectedPaise: v.number(),
+    oldDuesCollectedPaise: v.optional(v.number()),
     duePaise: v.number(),
     cancelledPaise: v.number(),
     byPaymentMode: v.object({
@@ -271,6 +280,25 @@ export default defineSchema({
     }),
     updatedAt: v.number(),
   }).index("by_businessDate", ["businessDate"]),
+
+  // ---- Step 6: Later-Day Due Settlements ----
+  duePayments: defineTable({
+    billId: v.id("bills"),
+    billNo: v.string(),
+    patientId: v.id("patients"),
+    businessDate: v.string(), // IST YYYY-MM-DD of collection
+    amountPaise: v.number(), // Positive integer paise
+    paymentMode: paymentModeValidator,
+    paymentRef: v.optional(v.string()),
+    idempotencyKey: v.string(),
+    collectedBy: v.id("users"),
+    collectedByName: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_billId", ["billId", "createdAt"])
+    .index("by_patient_createdAt", ["patientId", "createdAt"])
+    .index("by_businessDate", ["businessDate", "createdAt"])
+    .index("by_idempotencyKey", ["idempotencyKey"]),
 
   // ---- Step 4: Orders & Sample Collection ----
   orders: defineTable({

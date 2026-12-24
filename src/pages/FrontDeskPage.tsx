@@ -18,6 +18,7 @@ import {
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { BillReceiptPrint } from "../components/BillReceiptPrint";
+import { CollectDueDialog } from "../components/CollectDueDialog";
 import { useIsOffline } from "../components/OfflineBanner";
 import { PatientStrip } from "../components/PatientStrip";
 import { Badge } from "../components/ui/badge";
@@ -427,6 +428,9 @@ function PatientBillWorkspace({
   const [printModalOpen, setPrintModalOpen] = useState(false);
 
   const [cancelTarget, setCancelTarget] = useState<Doc<"bills"> | null>(null);
+  const [collectDueTarget, setCollectDueTarget] = useState<Doc<"bills"> | null>(
+    null
+  );
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -1157,6 +1161,16 @@ function PatientBillWorkspace({
                   >
                     Print no disc
                   </Button>
+                  {bill.status === "partial" && bill.duePaise > 0 && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      disabled={isOffline}
+                      onClick={() => setCollectDueTarget(bill)}
+                    >
+                      Collect due
+                    </Button>
+                  )}
                   {bill.status !== "cancelled" && (
                     <Button
                       variant="link"
@@ -1247,6 +1261,15 @@ function PatientBillWorkspace({
         initialPackagePrintMode={packagePrintMode}
         open={printModalOpen && billToPrint !== undefined}
         onOpenChange={setPrintModalOpen}
+      />
+
+      <CollectDueDialog
+        bill={collectDueTarget}
+        isOffline={isOffline}
+        onOpenChange={(open) => {
+          if (!open) setCollectDueTarget(null);
+        }}
+        onCollected={onFeedback}
       />
 
       <Dialog
