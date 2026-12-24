@@ -66,6 +66,70 @@ export const listWorklist = query({
 });
 
 /**
+ * Bounded per-status counts for the Worklist buckets (`Now` / `Waiting` / `Done`)
+ * backed by `by_businessDate_status` / `by_businessDate_dept_status` indexes.
+ * Avoids client-side slicing over a single 50-row page.
+ */
+export const getWorklistCounts = query({
+  args: {
+    businessDate: v.string(),
+    department: v.optional(serviceDepartmentValidator),
+  },
+  handler: async (ctx, { businessDate, department }) => {
+    await requireRole(ctx, WORKLIST_READ_ROLES);
+    const CAP = 100;
+
+    async function countStatus(
+      status:
+        | "pending_sample"
+        | "sample_collected"
+        | "draft_entered"
+        | "signed_off"
+        | "cancelled"
+    ) {
+      const rows =
+        department !== undefined
+          ? await ctx.db
+              .query("orders")
+              .withIndex("by_businessDate_dept_status", (q) =>
+                q
+                  .eq("businessDate", businessDate)
+                  .eq("department", department)
+                  .eq("status", status)
+              )
+              .take(CAP + 1)
+          : await ctx.db
+              .query("orders")
+              .withIndex("by_businessDate_status", (q) =>
+                q.eq("businessDate", businessDate).eq("status", status)
+              )
+              .take(CAP + 1);
+      return {
+        count: Math.min(rows.length, CAP),
+        capped: rows.length > CAP,
+      };
+    }
+
+    const [waiting, collected, draft, signed, cancelled] = await Promise.all([
+      countStatus("pending_sample"),
+      countStatus("sample_collected"),
+      countStatus("draft_entered"),
+      countStatus("signed_off"),
+      countStatus("cancelled"),
+    ]);
+
+    return {
+      now: collected.count + draft.count,
+      nowCapped: collected.capped || draft.capped,
+      waiting: waiting.count,
+      waitingCapped: waiting.capped,
+      done: signed.count + cancelled.count,
+      doneCapped: signed.capped || cancelled.capped,
+    };
+  },
+});
+
+/**
  * Bounded cross-date search for the Worklist (Lab No exact, UHID exact,
  * normalized 10-digit mobile, or active patient name search).
  */

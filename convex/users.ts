@@ -237,6 +237,9 @@ export const updateStaffCredentials = mutation({
     if (target === null) {
       throw new ConvexError("USER_NOT_FOUND");
     }
+    if (target.role !== "doctor") {
+      throw new ConvexError("ONLY_DOCTOR_CREDENTIALS");
+    }
 
     const nextQualification = qualification?.trim() || undefined;
     const nextRegistrationNo = registrationNo?.trim() || undefined;

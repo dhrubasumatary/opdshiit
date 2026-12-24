@@ -305,10 +305,23 @@ describe("Step 4 orders spawning, unified worklist, and sample collection", () =
     expect(hemaCollected.page[0].serviceCode).toBe("CBC");
 
     // Batch collect remaining pending sample(s) on same labNo.
+    const countsBefore = await lab.query(api.orders.getWorklistCounts, {
+      businessDate: today,
+    });
+    expect(countsBefore.waiting).toBe(1);
+    expect(countsBefore.now).toBe(1);
+    expect(countsBefore.done).toBe(0);
+
     const batch = await lab.mutation(api.orders.collectLabSamples, {
       labNo: bill.labNo!,
     });
     expect(batch.collectedCount).toBe(1);
+
+    const countsAfter = await lab.query(api.orders.getWorklistCounts, {
+      businessDate: today,
+    });
+    expect(countsAfter.waiting).toBe(0);
+    expect(countsAfter.now).toBe(2);
 
     // Audit log recorded sample collection.
     const logs = await admin.query(api.users.listAccountAuditLogs, {

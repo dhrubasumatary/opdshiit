@@ -251,6 +251,13 @@ describe("Step 1 auth, seeding, and role checks", () => {
       })
     ).rejects.toThrow(/FORBIDDEN/);
 
+    await expect(
+      admin.mutation(api.users.updateStaffCredentials, {
+        userId: newUserId,
+        qualification: "MD Pathology",
+      })
+    ).rejects.toThrow(/ONLY_DOCTOR_CREDENTIALS/);
+
     await admin.mutation(api.users.updateStaffCredentials, {
       userId: newDocId,
       qualification: "MD Radiodiagnosis",

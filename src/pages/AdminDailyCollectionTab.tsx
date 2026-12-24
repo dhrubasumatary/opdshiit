@@ -180,46 +180,54 @@ export function AdminDailyCollectionTab({
     <div className="space-y-6">
       {/* Date controls + CSV export */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl
-            ariaLabel="Quick date"
-            size="sm"
-            value={
-              businessDate === todayIst
-                ? "today"
-                : businessDate === yesterdayIst
-                  ? "yesterday"
-                  : "custom"
-            }
-            onChange={(val) => {
-              if (val === "today") setBusinessDate(todayIst);
-              if (val === "yesterday") setBusinessDate(yesterdayIst);
-            }}
-            options={[
-              { value: "today", label: "Today" },
-              { value: "yesterday", label: "Yesterday" },
-            ]}
-          />
-          <Input
-            type="date"
-            value={businessDate}
-            onChange={(e) => {
-              if (e.target.value) setBusinessDate(e.target.value);
-            }}
-            aria-label="Collection date (IST)"
-            className="h-8 w-[150px] tabular-nums text-[13px]"
-          />
-        </div>
+        {ledgerTab === "pending_dues" ? (
+          <div className="text-[13px] text-[#57534E]">
+            Showing all unpaid partial bills across all dates (oldest first).
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              ariaLabel="Quick date"
+              size="sm"
+              value={
+                businessDate === todayIst
+                  ? "today"
+                  : businessDate === yesterdayIst
+                    ? "yesterday"
+                    : "custom"
+              }
+              onChange={(val) => {
+                if (val === "today") setBusinessDate(todayIst);
+                if (val === "yesterday") setBusinessDate(yesterdayIst);
+              }}
+              options={[
+                { value: "today", label: "Today" },
+                { value: "yesterday", label: "Yesterday" },
+              ]}
+            />
+            <Input
+              type="date"
+              value={businessDate}
+              onChange={(e) => {
+                if (e.target.value) setBusinessDate(e.target.value);
+              }}
+              aria-label="Collection date (IST)"
+              className="h-8 w-[150px] tabular-nums text-[13px]"
+            />
+          </div>
+        )}
 
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!canExport}
-          onClick={() => void exportCsv()}
-        >
-          <Download className="size-3.5" strokeWidth={1.6} />
-          {exporting ? "Exporting..." : "Export CSV"}
-        </Button>
+        {(ledgerTab === "all" || ledgerTab === "discounts") && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!canExport}
+            onClick={() => void exportCsv()}
+          >
+            <Download className="size-3.5" strokeWidth={1.6} />
+            {exporting ? "Exporting..." : "Export CSV"}
+          </Button>
+        )}
       </div>
 
       {/* Flat hairline-separated KPI summary strip */}

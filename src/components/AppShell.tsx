@@ -80,6 +80,16 @@ function cleanDisplayName(name: string, roleLabel: string): string {
   return trimmed;
 }
 
+function isApplePlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const platform =
+    (navigator as Navigator & { userAgentData?: { platform?: string } })
+      .userAgentData?.platform ??
+    navigator.platform ??
+    navigator.userAgent;
+  return /Mac|iPhone|iPad|iPod/i.test(platform);
+}
+
 export function AppShell({
   user,
   children,
@@ -93,6 +103,11 @@ export function AppShell({
   const location = useLocation();
   const todayIst = useIstToday();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const isMac = isApplePlatform();
+  const modKeyLabel = isMac ? "⌘K" : "Ctrl K";
+  const saveKeyLabel = isMac ? "⌘↵" : "Ctrl+↵";
+  const collapseRail = location.pathname.startsWith("/worklist");
 
   const roleLabel = ROLE_LABELS[user.role];
   const displayName = cleanDisplayName(user.name, roleLabel);
@@ -127,152 +142,206 @@ export function AppShell({
 
   const hints = location.pathname.startsWith("/front-desk")
     ? [
-        { key: "⌘K", label: "Find patient" },
+        { key: modKeyLabel, label: "Find patient" },
         { key: "/", label: "Add test" },
-        { key: "Ctrl+↵", label: "Create bill & print" },
+        { key: saveKeyLabel, label: "Create bill & print" },
       ]
     : location.pathname.startsWith("/worklist") ||
         location.pathname.startsWith("/result-entry")
       ? [
-          { key: "⌘K", label: "Search queue" },
+          { key: modKeyLabel, label: "Search queue" },
           { key: "Alt+J / K", label: "Step queue" },
           { key: "Tab", label: "Next cell" },
-          { key: "Ctrl+↵", label: "Sign off & next" },
+          { key: saveKeyLabel, label: "Sign off & next" },
         ]
       : [
-          { key: "⌘K", label: "Quick jump" },
+          { key: modKeyLabel, label: "Quick jump" },
           { key: "Esc", label: "Close dialog" },
         ];
 
-  const railContent = (
-    <div className="flex h-full flex-col justify-between bg-[#F8F7F4]">
-      <div className="space-y-4 p-3.5">
-        {/* Brand mark + IST date */}
-        <div className="flex items-center justify-between px-1.5 pt-1">
-          <div className="flex items-center gap-2.5">
+  function renderRailContent(collapsed: boolean) {
+    return (
+      <div className="flex h-full flex-col justify-between bg-[#F8F7F4]">
+        <div className={cn("space-y-3.5", collapsed ? "p-2" : "p-3")}>
+          {/* Brand mark + IST date */}
+          <div
+            className={cn(
+              "flex items-center pt-1",
+              collapsed ? "justify-center" : "justify-between px-1"
+            )}
+          >
             <div
-              aria-hidden="true"
-              className="flex size-7 items-center justify-center rounded-[6px] bg-[#1F5C58] text-white"
+              className="flex items-center gap-2.5"
+              title={collapsed ? `OPD Desk · ${todayIst}` : undefined}
             >
-              <svg
-                viewBox="0 0 16 16"
-                className="size-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
+              <div
+                aria-hidden="true"
+                className="flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-[#1F5C58] text-white"
               >
-                <path d="M8 3v10M3 8h10" />
-              </svg>
-            </div>
-            <div>
-              <div className="text-[14px] leading-4 font-semibold tracking-tight text-[#1C1917]">
-                OPD Desk
+                <svg
+                  viewBox="0 0 16 16"
+                  className="size-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                >
+                  <path d="M8 3v10M3 8h10" />
+                </svg>
               </div>
-              <div className="opd-mono mt-0.5 text-[11px] leading-3 text-[#6B655E]">
-                {todayIst}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setMobileOpen(false)}
-            aria-label="Close navigation"
-            className="rounded-[5px] p-1 text-[#57534E] hover:bg-[#EAE7E1] lg:hidden cursor-pointer"
-          >
-            <X className="size-4" strokeWidth={1.6} />
-          </button>
-        </div>
-
-        {/* Quick Search Trigger */}
-        <button
-          type="button"
-          onClick={triggerQuickSearch}
-          className="flex h-[34px] w-full items-center justify-between rounded-[7px] border border-[#E8E5DF] bg-[#F2F0EC] px-2.5 text-[13px] text-[#57534E] transition-colors duration-[130ms] hover:border-[#D4CFC6] hover:text-[#1C1917] cursor-pointer"
-        >
-          <span className="inline-flex items-center gap-2">
-            <Search className="size-[14px] text-[#6B655E]" strokeWidth={1.6} />
-            <span>Search…</span>
-          </span>
-          <Keycap className="h-[18px] text-[10px]">⌘K</Keycap>
-        </button>
-
-        {/* Role-scoped navigation */}
-        <nav className="space-y-1 pt-1" aria-label="Main navigation">
-          {visibleNav.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  "relative flex h-[36px] items-center gap-2.5 rounded-[7px] px-2.5 text-[14px] font-medium transition-all duration-[130ms] ease-[cubic-bezier(0.2,0,0,1)]",
-                  isActive
-                    ? "border border-[#E8E5DF] bg-white text-[#1C1917] shadow-[0_1px_2px_rgba(28,25,23,0.04)]"
-                    : "border border-transparent text-[#57534E] hover:bg-[#F2F0EC] hover:text-[#1C1917]"
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1.5 bottom-1.5 left-0 w-[2.5px] rounded-r bg-[#1F5C58]"
-                    />
-                  )}
-                  <Icon
-                    className={cn(
-                      "size-[16px] shrink-0",
-                      isActive ? "text-[#1F5C58]" : "text-[#6B655E]"
-                    )}
-                    strokeWidth={1.6}
-                  />
-                  <span>{label}</span>
-                </>
+              {!collapsed && (
+                <div>
+                  <div className="text-[14px] leading-4 font-semibold tracking-tight text-[#1C1917] whitespace-nowrap">
+                    OPD Desk
+                  </div>
+                  <div className="opd-mono mt-0.5 text-[11px] leading-3 text-[#6B655E]">
+                    {todayIst}
+                  </div>
+                </div>
               )}
-            </NavLink>
-          ))}
-        </nav>
-      </div>
+            </div>
 
-      {/* Staff Footer */}
-      <div className="border-t border-[#E8E5DF] p-3.5">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EDF4F3] text-[11px] font-semibold text-[#1F5C58]">
-              {userInitials(displayName)}
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-[13px] leading-4 font-medium text-[#1C1917]">
-                {displayName}
-              </div>
-              <div className="truncate text-[12px] leading-4 text-[#6B655E]">
-                {roleLabel}
-              </div>
-            </div>
+            {!collapsed && (
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation"
+                className="rounded-[5px] p-1 text-[#57534E] hover:bg-[#EAE7E1] lg:hidden cursor-pointer"
+              >
+                <X className="size-4" strokeWidth={1.6} />
+              </button>
+            )}
           </div>
 
+          {/* Quick Search Trigger */}
           <button
             type="button"
-            onClick={() => void handleSignOut()}
-            title="Sign out"
-            aria-label="Sign out"
-            className="rounded-[6px] p-1.5 text-[#57534E] transition-colors duration-[130ms] hover:bg-[#EAE7E1] hover:text-[#1C1917] cursor-pointer"
+            onClick={triggerQuickSearch}
+            title={collapsed ? `Search (${modKeyLabel})` : undefined}
+            aria-label="Search"
+            className={cn(
+              "flex h-[34px] w-full items-center rounded-[7px] border border-[#E8E5DF] bg-[#F2F0EC] text-[13px] text-[#57534E] transition-colors duration-[130ms] hover:border-[#D4CFC6] hover:text-[#1C1917] cursor-pointer",
+              collapsed ? "justify-center px-0" : "justify-between px-2.5"
+            )}
           >
-            <LogOut className="size-[15px]" strokeWidth={1.6} />
+            <span className="inline-flex items-center gap-2">
+              <Search className="size-[14px] text-[#6B655E]" strokeWidth={1.6} />
+              {!collapsed && <span>Search…</span>}
+            </span>
+            {!collapsed && (
+              <Keycap className="h-[18px] text-[10px]">{modKeyLabel}</Keycap>
+            )}
           </button>
+
+          {/* Role-scoped navigation */}
+          <nav className="space-y-1 pt-0.5" aria-label="Main navigation">
+            {visibleNav.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                title={collapsed ? label : undefined}
+                aria-label={collapsed ? label : undefined}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  cn(
+                    "relative flex h-[36px] items-center rounded-[7px] text-[14px] font-medium transition-all duration-[130ms] ease-[cubic-bezier(0.2,0,0,1)]",
+                    collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
+                    isActive
+                      ? "border border-[#E8E5DF] bg-white text-[#1C1917] shadow-[0_1px_2px_rgba(28,25,23,0.04)]"
+                      : "border border-transparent text-[#57534E] hover:bg-[#F2F0EC] hover:text-[#1C1917]"
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1.5 bottom-1.5 left-0 w-[2.5px] rounded-r bg-[#1F5C58]"
+                      />
+                    )}
+                    <Icon
+                      className={cn(
+                        "size-[16px] shrink-0",
+                        isActive ? "text-[#1F5C58]" : "text-[#6B655E]"
+                      )}
+                      strokeWidth={1.6}
+                    />
+                    {!collapsed && <span>{label}</span>}
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+        </div>
+
+        {/* Staff Footer */}
+        <div
+          className={cn(
+            "border-t border-[#E8E5DF]",
+            collapsed ? "flex flex-col items-center gap-2 p-2" : "p-3"
+          )}
+        >
+          {collapsed ? (
+            <>
+              <div
+                title={`${displayName} (${roleLabel})`}
+                className="flex size-8 items-center justify-center rounded-full bg-[#EDF4F3] text-[11px] font-semibold text-[#1F5C58]"
+              >
+                {userInitials(displayName)}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                title="Sign out"
+                aria-label="Sign out"
+                className="rounded-[6px] p-1.5 text-[#57534E] transition-colors duration-[130ms] hover:bg-[#EAE7E1] hover:text-[#1C1917] cursor-pointer"
+              >
+                <LogOut className="size-[15px]" strokeWidth={1.6} />
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#EDF4F3] text-[11px] font-semibold text-[#1F5C58]">
+                  {userInitials(displayName)}
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] leading-4 font-medium text-[#1C1917]">
+                    {displayName}
+                  </div>
+                  <div className="truncate text-[11px] leading-4 text-[#6B655E]">
+                    {roleLabel}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                title="Sign out"
+                aria-label="Sign out"
+                className="rounded-[6px] p-1.5 text-[#57534E] transition-colors duration-[130ms] hover:bg-[#EAE7E1] hover:text-[#1C1917] cursor-pointer"
+              >
+                <LogOut className="size-[15px]" strokeWidth={1.6} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
-    </div>
-  );
+    );
+  }
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F8F7F4]">
-      {/* Desktop fixed 232px left rail */}
-      <aside className="hidden w-[232px] shrink-0 border-r border-[#E8E5DF] lg:block">
-        {railContent}
+      {/* Desktop rail: 200px normally, auto-collapsed to 56px icon-only rail on /worklist */}
+      <aside
+        className={cn(
+          "hidden shrink-0 border-r border-[#E8E5DF] transition-[width] duration-[150ms] ease-[cubic-bezier(0.2,0,0,1)] lg:block",
+          collapseRail ? "w-[56px]" : "w-[200px]"
+        )}
+      >
+        {renderRailContent(collapseRail)}
       </aside>
 
       {/* Mobile slide-over drawer */}
@@ -282,8 +351,8 @@ export function AppShell({
             className="fixed inset-0 bg-[#1C1917]/30"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-50 h-full w-[232px] border-r border-[#E8E5DF] bg-[#F8F7F4]">
-            {railContent}
+          <aside className="relative z-50 h-full w-[220px] border-r border-[#E8E5DF] bg-[#F8F7F4]">
+            {renderRailContent(false)}
           </aside>
         </div>
       )}
@@ -324,7 +393,7 @@ export function AppShell({
         </main>
 
         {/* Quiet 32px bottom contextual keyboard-hint bar */}
-        <footer className="hidden h-[32px] shrink-0 items-center justify-between border-t border-[#E8E5DF] bg-[#F8F7F4] px-5 text-[12px] text-[#6B655E] sm:flex">
+        <footer className="hidden h-[32px] shrink-0 items-center border-t border-[#E8E5DF] bg-[#F8F7F4] px-5 text-[12px] text-[#6B655E] sm:flex">
           <div className="flex items-center gap-4">
             {hints.map((hint) => (
               <span key={hint.key} className="inline-flex items-center gap-1.5">
@@ -333,7 +402,6 @@ export function AppShell({
               </span>
             ))}
           </div>
-          <span className="opd-mono text-[11px] text-[#6B655E]">IST · {todayIst}</span>
         </footer>
       </div>
     </div>

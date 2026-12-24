@@ -170,6 +170,12 @@
   background-color: #edf4f3;
 }
 
+.opd-report-body td[data-abnormal] {
+  color: #8e2420;
+  font-weight: 500;
+  background-color: rgba(250, 237, 236, 0.6);
+}
+
 .opd-paper-shadow {
   box-shadow: 0 12px 32px -12px rgba(28, 25, 23, 0.14);
 }
@@ -265,5 +271,11 @@
   .opd-print-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .opd-print-sheet td[data-abnormal] {
+    color: #8e2420 !important;
+    font-weight: 600 !important;
+    background-color: transparent !important;
   }
 }

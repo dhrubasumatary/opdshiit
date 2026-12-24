@@ -100,6 +100,8 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
         return "You cannot deactivate your own active admin account.";
       case "USER_NOT_FOUND":
         return "User account was not found.";
+      case "ONLY_DOCTOR_CREDENTIALS":
+        return "Qualifications and registration numbers apply only to doctors.";
       case "PATIENT_NOT_FOUND":
         return "Patient record was not found.";
       case "SERVICE_NOT_FOUND":

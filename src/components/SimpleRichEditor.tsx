@@ -1,4 +1,8 @@
 import { useEffect, useRef } from "react";
+import {
+  stripEditorVisualAttrs,
+  updateAbnormalHighlights,
+} from "../lib/abnormalHighlight";
 import { sanitizeReportHtml } from "../lib/sanitizeHtml";
 import { cn } from "../lib/utils";
 
@@ -12,12 +16,14 @@ export function SimpleRichEditor({
   readOnly = false,
   minHeightClass = "min-h-[280px]",
   ariaLabel = "Report content",
+  patientGender,
 }: {
   value: string;
   onChange: (html: string) => void;
   readOnly?: boolean;
   minHeightClass?: string;
   ariaLabel?: string;
+  patientGender?: "male" | "female" | "other";
 }) {
   const editorRef = useRef<HTMLDivElement>(null);
   const lastExternalValue = useRef<string>(value);
@@ -26,14 +32,16 @@ export function SimpleRichEditor({
     const el = editorRef.current;
     if (!el) return;
     const sanitized = sanitizeReportHtml(value);
-    if (el.innerHTML !== sanitized && value !== lastExternalValue.current) {
+    const currentClean = stripEditorVisualAttrs(el.innerHTML);
+    if (currentClean !== sanitized && value !== lastExternalValue.current) {
       el.innerHTML = sanitized;
       lastExternalValue.current = value;
-    } else if (el.innerHTML === "" && sanitized !== "") {
+    } else if (currentClean === "" && sanitized !== "") {
       el.innerHTML = sanitized;
       lastExternalValue.current = value;
     }
-  }, [value]);
+    updateAbnormalHighlights(el, patientGender);
+  }, [value, patientGender]);
 
   function exec(command: string, commandValue?: string) {
     if (readOnly) return;
@@ -144,7 +152,9 @@ export function SimpleRichEditor({
   function emitChange() {
     const el = editorRef.current;
     if (!el) return;
-    const next = el.innerHTML;
+    // Apply visual-only abnormal-value cue in the DOM, while keeping saved HTML clean.
+    updateAbnormalHighlights(el, patientGender);
+    const next = stripEditorVisualAttrs(el.innerHTML);
     lastExternalValue.current = next;
     onChange(next);
   }

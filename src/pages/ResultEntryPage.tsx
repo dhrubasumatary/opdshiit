@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { ArrowLeft, Printer } from "lucide-react";
-import { Link, useSearchParams } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import {
@@ -26,9 +26,9 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { Keycap, StatusDot, type StatusTone } from "../components/ui/status-dot";
+import { applyAbnormalHighlightsToHtml } from "../lib/abnormalHighlight";
 import { formatIstDateTime } from "../lib/format";
 import { sanitizeReportHtml } from "../lib/sanitizeHtml";
-import { useIstToday } from "../lib/useIstToday";
 import { cn } from "../lib/utils";
 
 export function orderStatusTone(status: OrderStatusValue): StatusTone {
@@ -51,79 +51,10 @@ export function ResultEntryPage() {
   const orderIdParam = searchParams.get("orderId") as Id<"orders"> | null;
 
   if (!orderIdParam) {
-    return <ResultEntryQueue />;
+    return <Navigate to="/worklist" replace />;
   }
 
   return <ResultEntryWorkspace orderId={orderIdParam} />;
-}
-
-function ResultEntryQueue() {
-  const todayIst = useIstToday();
-  const { results: drafts, status: draftsStatus } = usePaginatedQuery(
-    api.orders.listWorklist,
-    { businessDate: todayIst, status: "draft_entered" },
-    { initialNumItems: 25 }
-  );
-  const { results: collected, status: collectedStatus } = usePaginatedQuery(
-    api.orders.listWorklist,
-    { businessDate: todayIst, status: "sample_collected" },
-    { initialNumItems: 25 }
-  );
-
-  const loading =
-    draftsStatus === "LoadingFirstPage" || collectedStatus === "LoadingFirstPage";
-  const queue = [...drafts, ...collected];
-
-  return (
-    <div className="mx-auto max-w-[760px] space-y-5 px-8 py-8">
-      <div className="flex items-center justify-between gap-3 border-b border-[#E8E5DF] pb-4">
-        <h1 className="text-[20px] leading-[28px] font-semibold text-[#1C1917]">
-          Result entry queue
-        </h1>
-        <Button variant="outline" size="sm" asChild>
-          <Link to="/worklist">Open Worklist</Link>
-        </Button>
-      </div>
-
-      {loading ? (
-        <div className="space-y-3" aria-busy="true">
-          <div className="opd-skel h-12 w-full" />
-          <div className="opd-skel h-12 w-full" />
-        </div>
-      ) : queue.length === 0 ? (
-        <p className="py-8 text-[14px] text-[#6B655E]">
-          No collected or draft orders awaiting results for {todayIst}.
-        </p>
-      ) : (
-        <div className="divide-y divide-[#E8E5DF] border-y border-[#E8E5DF]">
-          {queue.map((ord) => (
-            <Link
-              key={ord._id}
-              to={`/result-entry?orderId=${ord._id}`}
-              className="flex flex-wrap items-center justify-between gap-3 px-2 py-3 text-[14px] transition-colors duration-[120ms] hover:bg-[#F5F3EF]"
-            >
-              <div>
-                <div className="font-medium text-[#1C1917]">{ord.serviceName}</div>
-                <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#6B655E]">
-                  <span className="opd-mono text-[11px]">{ord.labNo}</span>
-                  <span>·</span>
-                  <span>{ord.patientSnapshot.fullName}</span>
-                  <span>·</span>
-                  <span className="opd-mono text-[11px]">
-                    {ord.patientSnapshot.uhid}
-                  </span>
-                </div>
-              </div>
-              <StatusDot
-                tone={orderStatusTone(ord.status)}
-                label={ORDER_STATUS_LABELS[ord.status]}
-              />
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function ResultEntryWorkspace({
@@ -132,12 +63,14 @@ export function ResultEntryWorkspace({
   onSelectOrder,
   onSignedAndNext,
   hasNextOrder = false,
+  onDirtyChange,
 }: {
   orderId: Id<"orders">;
   embedded?: boolean;
   onSelectOrder?: (nextOrderId: Id<"orders">) => void;
   onSignedAndNext?: () => void;
   hasNextOrder?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const me = useQuery(api.users.me);
   const isOffline = useIsOffline();
@@ -165,12 +98,14 @@ export function ResultEntryWorkspace({
   const signOff = useMutation(api.reports.signOff);
   const amendSignedReport = useMutation(api.reports.amendSignedReport);
   const collectSample = useMutation(api.orders.collectSample);
+  const collectLabSamples = useMutation(api.orders.collectLabSamples);
   const autoLoadedOrderRef = useRef<string | null>(null);
 
   const [contentHtml, setContentHtml] = useState("");
   const [selectedTemplateCode, setSelectedTemplateCode] = useState<string>("");
   const [amendMode, setAmendMode] = useState(false);
   const [amendmentReason, setAmendmentReason] = useState("");
+  const [dirty, setDirty] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [printVersion, setPrintVersion] = useState<Doc<"reportVersions"> | null>(
@@ -181,9 +116,23 @@ export function ResultEntryWorkspace({
     text: string;
     nonce: number;
   } | null>(null);
-  const [busy, setBusy] = useState<"collect" | "draft" | "sign" | "amend" | null>(
-    null
-  );
+  const [busy, setBusy] = useState<
+    "collect" | "collectLab" | "draft" | "sign" | "amend" | null
+  >(null);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [dirty]);
 
   // Reset transient UI state only when switching to a different order.
   useEffect(() => {
@@ -195,6 +144,7 @@ export function ResultEntryWorkspace({
   useEffect(() => {
     setAmendMode(false);
     setAmendmentReason("");
+    setDirty(false);
     if (latestVersion) {
       setContentHtml(latestVersion.contentHtml);
       setSelectedTemplateCode(latestVersion.templateCode ?? "");
@@ -204,12 +154,11 @@ export function ResultEntryWorkspace({
     }
   }, [orderId, latestVersion?._id]);
 
-  // Pre-select matching default template by serviceCode when no report exists yet.
+  // Pre-select ONLY an exact serviceCode template match (never fall back to an unrelated template).
   const defaultTemplate = useMemo(() => {
     if (!order || !activeTemplates) return null;
     return (
       activeTemplates.find((tpl) => tpl.serviceCode === order.serviceCode) ??
-      activeTemplates[0] ??
       null
     );
   }, [order, activeTemplates]);
@@ -220,7 +169,7 @@ export function ResultEntryWorkspace({
     }
   }, [latestVersion, selectedTemplateCode, defaultTemplate]);
 
-  // Auto-load the default template once per editable fresh order.
+  // Auto-load the exact-match template once per editable fresh order without marking it dirty.
   useEffect(() => {
     if (!order || !me || !defaultTemplate || latestVersion) return;
     const isEditableRole = me.role === "lab" || me.role === "doctor";
@@ -232,6 +181,7 @@ export function ResultEntryWorkspace({
       autoLoadedOrderRef.current = order._id;
       setContentHtml(defaultTemplate.contentHtml);
       setSelectedTemplateCode(defaultTemplate.code);
+      setDirty(false);
     }
   }, [order, me, defaultTemplate, latestVersion, contentHtml]);
 
@@ -251,7 +201,18 @@ export function ResultEntryWorkspace({
     const tpl = activeTemplates.find((t) => t.code === selectedTemplateCode);
     if (!tpl) return;
     setContentHtml(tpl.contentHtml);
+    setDirty(true);
     showNotice("success", `Loaded template ${tpl.code}.`);
+  }
+
+  function confirmDiscardIfDirty(event?: React.MouseEvent): boolean {
+    if (!dirty) return true;
+    if (!window.confirm("You have unsaved report changes. Discard them?")) {
+      event?.preventDefault();
+      return false;
+    }
+    setDirty(false);
+    return true;
   }
 
   async function handleCollectSample() {
@@ -276,6 +237,23 @@ export function ResultEntryWorkspace({
     }
   }
 
+  async function handleCollectAllLab() {
+    if (!order || isOffline) return;
+    setNotice(null);
+    setBusy("collectLab");
+    try {
+      const res = await collectLabSamples({ labNo: order.labNo });
+      showNotice(
+        "success",
+        `Collected ${res.collectedCount} sample${res.collectedCount === 1 ? "" : "s"} for ${order.labNo}.`
+      );
+    } catch (err) {
+      showNotice("error", extractErrorMessage(err, "Could not collect samples."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function handleSaveDraft() {
     if (!order || isOffline) return;
     setNotice(null);
@@ -287,6 +265,7 @@ export function ResultEntryWorkspace({
         contentHtml,
         templateCode: selectedTemplateCode || undefined,
       });
+      setDirty(false);
       showNotice("success", "Draft saved.");
     } catch (err) {
       showNotice("error", extractErrorMessage(err, "Could not save draft."));
@@ -306,6 +285,7 @@ export function ResultEntryWorkspace({
         contentHtml,
         templateCode: selectedTemplateCode || undefined,
       });
+      setDirty(false);
       if (advance && onSignedAndNext) {
         onSignedAndNext();
       } else {
@@ -334,6 +314,7 @@ export function ResultEntryWorkspace({
         contentHtml,
         templateCode: selectedTemplateCode || undefined,
       });
+      setDirty(false);
       setAmendMode(false);
       setAmendmentReason("");
       showNotice("success", `Signed amended report v${res.versionNumber}.`);
@@ -417,6 +398,15 @@ export function ResultEntryWorkspace({
       isAdmin ||
       (isDoctor &&
         (order.department === "radiology" || order.department === "procedure")));
+  const pendingSiblingCount = (siblings ?? []).filter(
+    (s) => s.status === "pending_sample"
+  ).length;
+  const readOnlyHtml = applyAbnormalHighlightsToHtml(
+    contentHtml.trim().length > 0
+      ? sanitizeReportHtml(contentHtml)
+      : "<p>No result entered yet.</p>",
+    order.patientSnapshot.gender
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
@@ -469,7 +459,7 @@ export function ResultEntryWorkspace({
 
           {!embedded && (
             <Button variant="ghost" size="sm" asChild>
-              <Link to="/worklist">
+              <Link to="/worklist" onClick={(e) => confirmDiscardIfDirty(e)}>
                 <ArrowLeft className="size-3.5" strokeWidth={1.6} />
                 Worklist
               </Link>
@@ -503,7 +493,10 @@ export function ResultEntryWorkspace({
                 <button
                   key={sib._id}
                   type="button"
-                  onClick={() => onSelectOrder(sib._id)}
+                  onClick={() => {
+                    if (!active && !confirmDiscardIfDirty()) return;
+                    onSelectOrder(sib._id);
+                  }}
                   className={chipClass}
                 >
                   {content}
@@ -512,6 +505,9 @@ export function ResultEntryWorkspace({
                 <Link
                   key={sib._id}
                   to={`/result-entry?orderId=${sib._id}`}
+                  onClick={(e) => {
+                    if (!active) confirmDiscardIfDirty(e);
+                  }}
                   className={chipClass}
                 >
                   {content}
@@ -544,19 +540,33 @@ export function ResultEntryWorkspace({
                 : "Sample has not been collected yet. Collect it before entering results."}
             </span>
             {canCollectCurrentOrder && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isOffline || busy !== null}
-                onClick={() => void handleCollectSample()}
-              >
-                {busy === "collect"
-                  ? "Collecting..."
-                  : order.department === "radiology" ||
-                      order.department === "procedure"
-                    ? "Start order"
-                    : "Collect sample"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {(isLab || isAdmin) && pendingSiblingCount > 1 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isOffline || busy !== null}
+                    onClick={() => void handleCollectAllLab()}
+                  >
+                    {busy === "collectLab"
+                      ? "Collecting..."
+                      : `Collect all (${pendingSiblingCount})`}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isOffline || busy !== null}
+                  onClick={() => void handleCollectSample()}
+                >
+                  {busy === "collect"
+                    ? "Collecting..."
+                    : order.department === "radiology" ||
+                        order.department === "procedure"
+                      ? "Start order"
+                      : "Collect sample"}
+                </Button>
+              </div>
             )}
           </div>
         )}
@@ -628,7 +638,10 @@ export function ResultEntryWorkspace({
             <Input
               id="amend-reason"
               value={amendmentReason}
-              onChange={(e) => setAmendmentReason(e.target.value)}
+              onChange={(e) => {
+                setAmendmentReason(e.target.value);
+                setDirty(true);
+              }}
               placeholder="Explain why this signed report is being amended (min 5 characters)"
               disabled={isOffline || busy !== null}
             />
@@ -639,18 +652,17 @@ export function ResultEntryWorkspace({
         {editorEditable ? (
           <SimpleRichEditor
             value={contentHtml}
-            onChange={setContentHtml}
+            onChange={(html) => {
+              setContentHtml(html);
+              setDirty(true);
+            }}
             readOnly={false}
+            patientGender={order.patientSnapshot.gender}
           />
         ) : (
           <div
             className="opd-report-body min-h-[200px] rounded-[8px] border border-[#E8E5DF] bg-[#FCFBFA] p-5"
-            dangerouslySetInnerHTML={{
-              __html:
-                contentHtml.trim().length > 0
-                  ? sanitizeReportHtml(contentHtml)
-                  : "<p>No result entered yet.</p>",
-            }}
+            dangerouslySetInnerHTML={{ __html: readOnlyHtml }}
           />
         )}
 
@@ -725,12 +737,18 @@ export function ResultEntryWorkspace({
       {/* Calm sticky bottom action bar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E8E5DF] bg-[#FCFBFA] px-6 py-3">
         <div className="text-[12px] text-[#6B655E]">
-          {isAdmin && "View only — admins cannot edit drafts or sign off."}
-          {isLab && "Lab role — save drafts here. Only doctors can sign off."}
-          {isDoctor &&
-            order.status === "signed_off" &&
-            !amendMode &&
-            "Signed reports are immutable; use Amend to create a new version."}
+          {dirty ? (
+            <span className="font-medium text-[#7C4A03]">Unsaved changes</span>
+          ) : (
+            <>
+              {isAdmin && "View only — admins cannot edit drafts or sign off."}
+              {isLab && "Lab role — save drafts here. Only doctors can sign off."}
+              {isDoctor &&
+                order.status === "signed_off" &&
+                !amendMode &&
+                "Signed reports are immutable; use Amend to create a new version."}
+            </>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -808,6 +826,7 @@ export function ResultEntryWorkspace({
                 onClick={() => {
                   setAmendMode(false);
                   setAmendmentReason("");
+                  setDirty(false);
                   if (latestVersion) setContentHtml(latestVersion.contentHtml);
                 }}
                 disabled={busy !== null}

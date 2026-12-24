@@ -12,7 +12,6 @@ import { OfflineBanner, useIsOffline } from "../components/OfflineBanner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { StatusDot } from "../components/ui/status-dot";
 
 function mapSignInError(
   userError:
@@ -147,7 +146,7 @@ export function LoginPage() {
                   onChange={(e) => setUsername(e.target.value)}
                   disabled={pending || isOffline}
                   className="h-[42px]"
-                  placeholder="reception, lab, doctor, or admin"
+                  placeholder="Enter username"
                 />
               </div>
 
@@ -190,59 +189,22 @@ export function LoginPage() {
           </div>
         </div>
 
-        {/* Right 55% — Deep surgical slate-teal architectural panel */}
+        {/* Right 55% — Restrained surgical slate-teal architectural panel */}
         <div className="opd-login-texture relative hidden flex-col justify-between overflow-hidden bg-[#1F5C58] p-14 text-white lg:flex">
-          <div className="flex items-center justify-between text-[12px] text-white/70">
-            <span className="opd-mono">MINERAL &amp; PAPER · V2</span>
-            <span className="opd-mono">IST · OPD + DIAGNOSTICS</span>
+          <div className="flex items-center justify-between text-[12px] tracking-[0.06em] text-white/75">
+            <span className="opd-mono">OPD &amp; DIAGNOSTICS</span>
+            <span className="opd-mono">Guwahati · IST</span>
           </div>
 
-          <div className="max-w-[460px] space-y-8">
-            <h2 className="text-[30px] leading-[38px] font-medium tracking-[-0.02em] text-white">
-              Calm, fast outpatient &amp; diagnostics desk — built for 10-hour shifts.
+          <div className="max-w-[440px] space-y-5">
+            <div aria-hidden="true" className="h-[1px] w-12 bg-white/35" />
+            <h2 className="text-[32px] leading-[40px] font-medium tracking-[-0.02em] text-white">
+              Outpatient registration, billing, lab triage, and sign-off in one calm desk.
             </h2>
-
-            {/* Non-interactive cotton-paper specimen preview card */}
-            <div
-              aria-hidden="true"
-              className="rounded-[10px] border border-[#DDDAD0]/40 bg-[#FAF8F4] p-5 text-[#1C1917] shadow-[0_20px_48px_-16px_rgba(0,0,0,0.28)]"
-            >
-              <div className="flex items-start justify-between border-b border-[#E8E5DF] pb-3">
-                <div>
-                  <div className="text-[13px] font-semibold text-[#1C1917]">
-                    OPD Desk
-                  </div>
-                  <div className="text-[11px] text-[#6B655E]">
-                    Diagnostic &amp; Outpatient Report
-                  </div>
-                </div>
-                <StatusDot tone="ok" label="Signed" className="text-[12px]" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-y-1.5 border-b border-[#E8E5DF] py-3 text-[12px]">
-                <div>
-                  <span className="text-[#6B655E]">Token: </span>
-                  <span className="opd-mono text-[#1C1917]">LAB-20261224-001</span>
-                </div>
-                <div className="text-right">
-                  <span className="text-[#6B655E]">UHID: </span>
-                  <span className="opd-mono text-[#1C1917]">OPD-2026-00001</span>
-                </div>
-                <div className="text-[#1C1917]">Complete Blood Count (CBC)</div>
-                <div className="text-right tabular-nums text-[#57534E]">
-                  Hb 14.2 g/dL
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-3 text-[11px] text-[#57534E]">
-                <span>MD Pathology</span>
-                <span className="opd-mono">AMC-2019-04821</span>
-              </div>
-            </div>
           </div>
 
-          <div className="text-[12px] text-white/65">
-            Warm alabaster workspace · Zero glare · Keyboard-first triage
+          <div className="text-[12px] text-white/70">
+            Role-based access · Audit-logged sign-off
           </div>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { DEPARTMENT_LABELS, formatGenderShort } from "../../convex/lib/constants";
+import { applyAbnormalHighlightsToHtml } from "../lib/abnormalHighlight";
 import { formatIstDateTime } from "../lib/format";
 import { sanitizeReportHtml } from "../lib/sanitizeHtml";
 import { Button } from "./ui/button";
@@ -34,7 +35,10 @@ export function ReportPrintSheet({
   );
   const [topMarginMm, setTopMarginMm] = useState(35);
 
-  const safeHtml = sanitizeReportHtml(version.contentHtml);
+  const safeHtml = applyAbnormalHighlightsToHtml(
+    sanitizeReportHtml(version.contentHtml),
+    order.patientSnapshot.gender
+  );
   const preprintedStyle =
     letterheadMode === "preprinted"
       ? { paddingTop: `${topMarginMm}mm` }
