@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
@@ -131,6 +131,8 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
   const saveDraft = useMutation(api.reports.saveDraft);
   const signOff = useMutation(api.reports.signOff);
   const amendSignedReport = useMutation(api.reports.amendSignedReport);
+  const collectSample = useMutation(api.orders.collectSample);
+  const autoLoadedOrderRef = useRef<string | null>(null);
 
   const [contentHtml, setContentHtml] = useState("");
   const [selectedTemplateCode, setSelectedTemplateCode] = useState<string>("");
@@ -146,7 +148,9 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
     text: string;
     nonce: number;
   } | null>(null);
-  const [busy, setBusy] = useState<"draft" | "sign" | "amend" | null>(null);
+  const [busy, setBusy] = useState<"collect" | "draft" | "sign" | "amend" | null>(
+    null
+  );
 
   // Reset transient UI state only when switching to a different order.
   useEffect(() => {
@@ -182,6 +186,43 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
       setSelectedTemplateCode(defaultTemplate.code);
     }
   }, [latestVersion, selectedTemplateCode, defaultTemplate]);
+
+  // Auto-load the default template once per editable fresh order so staff can type immediately.
+  useEffect(() => {
+    if (!order || !me || !defaultTemplate || latestVersion) return;
+    const isEditableRole = me.role === "lab" || me.role === "doctor";
+    const isEditableStatus =
+      order.status === "sample_collected" || order.status === "draft_entered";
+    if (!isEditableRole || !isEditableStatus) return;
+    if (autoLoadedOrderRef.current === order._id) return;
+    if (contentHtml.trim() === "") {
+      autoLoadedOrderRef.current = order._id;
+      setContentHtml(defaultTemplate.contentHtml);
+      setSelectedTemplateCode(defaultTemplate.code);
+    }
+  }, [order, me, defaultTemplate, latestVersion, contentHtml]);
+
+  async function handleCollectSample() {
+    if (!order || isOffline) return;
+    setNotice(null);
+    setBusy("collect");
+    try {
+      await collectSample({
+        orderId: order._id,
+        expectedVersion: order.version,
+      });
+      showNotice(
+        "success",
+        order.department === "radiology" || order.department === "procedure"
+          ? `Started ${order.serviceCode} (${order.labNo}).`
+          : `Sample collected for ${order.serviceCode} (${order.labNo}).`
+      );
+    } catch (err) {
+      showNotice("error", extractErrorMessage(err, "Could not collect sample."));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   function showNotice(kind: "success" | "error", text: string) {
     setNotice({ kind, text, nonce: Date.now() });
@@ -297,6 +338,13 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
   const canAmend = order.status === "signed_off" && isDoctor;
   const editorEditable = isEditableDraft || (canAmend && amendMode);
 
+  const canCollectCurrentOrder =
+    order.status === "pending_sample" &&
+    (isLab ||
+      isAdmin ||
+      (isDoctor &&
+        (order.department === "radiology" || order.department === "procedure")));
+
   return (
     <div className="flex flex-col">
       <PatientStrip
@@ -382,8 +430,27 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
         )}
 
         {order.status === "pending_sample" && (
-          <div className="rounded-[6px] border border-[#F2CFA0] bg-[#FEF6EA] px-4 py-2.5 text-[14px] text-[#9A3D08]">
-            Sample has not been collected yet. Collect it from the Worklist before entering results.
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#F2CFA0] bg-[#FEF6EA] px-4 py-2.5 text-[14px] text-[#9A3D08]">
+            <span>
+              {order.department === "radiology" || order.department === "procedure"
+                ? "Order has not been started yet."
+                : "Sample has not been collected yet. Collect it before entering results."}
+            </span>
+            {canCollectCurrentOrder && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isOffline || busy !== null}
+                onClick={() => void handleCollectSample()}
+              >
+                {busy === "collect"
+                  ? "Collecting..."
+                  : order.department === "radiology" ||
+                      order.department === "procedure"
+                    ? "Start order"
+                    : "Collect sample"}
+              </Button>
+            )}
           </div>
         )}
 
@@ -419,7 +486,7 @@ function ResultEntryWorkspace({ orderId }: { orderId: Id<"orders"> }) {
                 disabled={!selectedTemplateCode || isOffline || busy !== null}
                 onClick={applySelectedTemplate}
               >
-                Apply template
+                Load template
               </Button>
             </div>
           )}

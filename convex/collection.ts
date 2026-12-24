@@ -114,6 +114,40 @@ export const listDailyBills = query({
 });
 
 /**
+ * Bounded admin-only export query for an IST business date (up to 500 rows)
+ * so CSV export includes the full day instead of only the loaded UI page.
+ */
+export const exportDailyBills = query({
+  args: {
+    businessDate: v.string(),
+    discountedOnly: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { businessDate, discountedOnly }) => {
+    await requireRole(ctx, ["admin"]);
+    const rows = discountedOnly
+      ? await ctx.db
+          .query("bills")
+          .withIndex("by_businessDate_hasDiscount", (q) =>
+            q.eq("businessDate", businessDate).eq("hasDiscount", true)
+          )
+          .order("desc")
+          .take(501)
+      : await ctx.db
+          .query("bills")
+          .withIndex("by_businessDate_createdAt", (q) =>
+            q.eq("businessDate", businessDate)
+          )
+          .order("desc")
+          .take(501);
+
+    return {
+      rows: rows.slice(0, 500),
+      truncated: rows.length > 500,
+    };
+  },
+});
+
+/**
  * Paginated due settlements collected on a given IST business date (admin-only).
  */
 export const listDailyDuePayments = query({
@@ -258,6 +292,7 @@ export const recordDuePayment = mutation({
       });
     }
 
+    const isSameDay = bill.businessDate === businessDate;
     await applyDailyCounterDelta(ctx, {
       businessDate,
       billCountDelta: 0,
@@ -265,9 +300,9 @@ export const recordDuePayment = mutation({
       grossPaiseDelta: 0,
       discountPaiseDelta: 0,
       netPaiseDelta: 0,
-      collectedPaiseDelta: 0,
-      oldDuesCollectedPaiseDelta: amountPaise,
-      duePaiseDelta: 0,
+      collectedPaiseDelta: isSameDay ? amountPaise : 0,
+      oldDuesCollectedPaiseDelta: isSameDay ? 0 : amountPaise,
+      duePaiseDelta: isSameDay ? -amountPaise : 0,
       cancelledPaiseDelta: 0,
       paymentMode: args.paymentMode,
       paymentModePaiseDelta: amountPaise,

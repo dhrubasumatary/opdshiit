@@ -45,7 +45,7 @@ export function ReportPrintSheet({
           <div>
             <h2 className="text-[20px] leading-6 font-semibold">OPD Desk</h2>
             <p className="text-[12px] text-[#43535B]">
-              Diagnostic &amp; Outpatient Report (Prototype — Fake Data Only)
+              Diagnostic &amp; Outpatient Report
             </p>
           </div>
           <span className="text-[12px] text-[#64747C]">

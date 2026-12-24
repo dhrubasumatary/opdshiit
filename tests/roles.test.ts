@@ -226,6 +226,56 @@ describe("Step 1 auth, seeding, and role checks", () => {
 
     const kiran = await seedAndSignIn(t, "kiran.lab", TEST_STAFF_PASSWORD);
     expect((await kiran.query(api.users.me, {}))?._id).toBe(newUserId);
+
+    // Seeded doctor receives default MD Pathology / AMC-2019-04821 credentials and admin can update them.
+    const staffPage = await admin.query(api.users.listStaff, {
+      role: "doctor",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(staffPage.page[0].qualification).toBe("MD Pathology");
+    expect(staffPage.page[0].registrationNo).toBe("AMC-2019-04821");
+
+    const newDocId = await admin.mutation(api.users.createStaff, {
+      name: "Dr. Meera Nair",
+      username: "meera.doc",
+      password: TEST_STAFF_PASSWORD,
+      role: "doctor",
+      qualification: "MBBS, DNB Radiology",
+      registrationNo: "AMC-2021-09123",
+    });
+
+    await expect(
+      lab.mutation(api.users.updateStaffCredentials, {
+        userId: newDocId,
+        qualification: "Hacked",
+      })
+    ).rejects.toThrow(/FORBIDDEN/);
+
+    await admin.mutation(api.users.updateStaffCredentials, {
+      userId: newDocId,
+      qualification: "MD Radiodiagnosis",
+      registrationNo: "AMC-2021-09124",
+    });
+
+    const updatedDoc = await t.run(async (ctx) => ctx.db.get("users", newDocId));
+    expect(updatedDoc?.qualification).toBe("MD Radiodiagnosis");
+    expect(updatedDoc?.registrationNo).toBe("AMC-2021-09124");
+
+    // Re-running seed backfills missing doctor credentials on existing rows.
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", staffPage.page[0]._id, {
+        qualification: undefined,
+        registrationNo: undefined,
+      });
+    });
+    await t.mutation(internal.seed.seedInitialUsers, {
+      password: TEST_SEED_PASSWORD,
+    });
+    const backfilled = await t.run(async (ctx) =>
+      ctx.db.get("users", staffPage.page[0]._id)
+    );
+    expect(backfilled?.qualification).toBe("MD Pathology");
+    expect(backfilled?.registrationNo).toBe("AMC-2019-04821");
   });
 
   test("deactivation blocks active sessions immediately and prevents sign-in", async () => {

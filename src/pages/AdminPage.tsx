@@ -57,6 +57,8 @@ type StaffRow = {
   username: string;
   role: AppRole;
   isActive: boolean;
+  qualification?: string;
+  registrationNo?: string;
   createdAt: number;
   updatedAt: number;
 };
@@ -78,6 +80,9 @@ export function AdminPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [resetTarget, setResetTarget] = useState<StaffRow | null>(null);
+  const [credentialsTarget, setCredentialsTarget] = useState<StaffRow | null>(
+    null
+  );
   const [deactivateTarget, setDeactivateTarget] = useState<StaffRow | null>(null);
 
   const staffArgs = {
@@ -311,12 +316,22 @@ export function AdminPage() {
                   return (
                     <TableRow key={row._id}>
                       <TableCell className="font-medium text-[#111C21]">
-                        {row.name}
-                        {isSelf && (
-                          <span className="ml-1.5 font-normal text-[#64747C]">
-                            (you)
-                          </span>
-                        )}
+                        <div>
+                          {row.name}
+                          {isSelf && (
+                            <span className="ml-1.5 font-normal text-[#64747C]">
+                              (you)
+                            </span>
+                          )}
+                        </div>
+                        {row.role === "doctor" &&
+                          (row.qualification || row.registrationNo) && (
+                            <div className="tabular-nums text-[12px] font-normal text-[#64747C]">
+                              {[row.qualification, row.registrationNo]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </div>
+                          )}
                       </TableCell>
                       <TableCell className="text-[#43535B]">{row.username}</TableCell>
                       <TableCell className="text-[#43535B]">
@@ -335,7 +350,16 @@ export function AdminPage() {
                         {formatIstDateTime(row.updatedAt)}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-4">
+                        <div className="flex justify-end gap-4 whitespace-nowrap">
+                          {row.role === "doctor" && (
+                            <Button
+                              variant="link"
+                              disabled={busy || isOffline}
+                              onClick={() => setCredentialsTarget(row)}
+                            >
+                              Credentials
+                            </Button>
+                          )}
                           <Button
                             variant="link"
                             disabled={busy || isOffline}
@@ -459,6 +483,15 @@ export function AdminPage() {
         onSuccess={(message) => showNotice("success", message)}
       />
 
+      <EditCredentialsDialog
+        target={credentialsTarget}
+        isOffline={isOffline}
+        onOpenChange={(open) => {
+          if (!open) setCredentialsTarget(null);
+        }}
+        onSuccess={(message) => showNotice("success", message)}
+      />
+
       <Dialog
         open={deactivateTarget !== null}
         onOpenChange={(open) => {
@@ -522,6 +555,8 @@ function CreateStaffDialog({
   const [username, setUsername] = useState("");
   const [role, setRole] = useState<AppRole>("reception");
   const [password, setPassword] = useState("");
+  const [qualification, setQualification] = useState("");
+  const [registrationNo, setRegistrationNo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -530,6 +565,8 @@ function CreateStaffDialog({
     setUsername("");
     setRole("reception");
     setPassword("");
+    setQualification("");
+    setRegistrationNo("");
     setError(null);
   }
 
@@ -564,6 +601,14 @@ function CreateStaffDialog({
         username: normalized,
         role,
         password,
+        qualification:
+          role === "doctor" && qualification.trim()
+            ? qualification.trim()
+            : undefined,
+        registrationNo:
+          role === "doctor" && registrationNo.trim()
+            ? registrationNo.trim()
+            : undefined,
       });
       resetForm();
       onOpenChange(false);
@@ -644,6 +689,32 @@ function CreateStaffDialog({
               disabled={submitting || isOffline}
             />
           </div>
+
+          {role === "doctor" && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="staff-qualification">Qualification</Label>
+                <Input
+                  id="staff-qualification"
+                  value={qualification}
+                  onChange={(e) => setQualification(e.target.value)}
+                  placeholder="e.g. MD Pathology"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="staff-reg-no">Registration No</Label>
+                <Input
+                  id="staff-reg-no"
+                  value={registrationNo}
+                  onChange={(e) => setRegistrationNo(e.target.value)}
+                  placeholder="e.g. AMC-2019-04821"
+                  className="tabular-nums"
+                  disabled={submitting || isOffline}
+                />
+              </div>
+            </div>
+          )}
 
           {error && (
             <div
@@ -781,6 +852,129 @@ function ResetPasswordDialog({
             </Button>
             <Button type="submit" disabled={submitting || isOffline}>
               {submitting ? "Resetting..." : "Reset password"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditCredentialsDialog({
+  target,
+  isOffline,
+  onOpenChange,
+  onSuccess,
+}: {
+  target: StaffRow | null;
+  isOffline: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSuccess: (message: string) => void;
+}) {
+  const updateCredentials = useMutation(api.users.updateStaffCredentials);
+  const [qualification, setQualification] = useState("");
+  const [registrationNo, setRegistrationNo] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [syncedId, setSyncedId] = useState<string | null>(null);
+  if (target && target._id !== syncedId) {
+    setSyncedId(target._id);
+    setQualification(target.qualification ?? "");
+    setRegistrationNo(target.registrationNo ?? "");
+    setError(null);
+  } else if (!target && syncedId !== null) {
+    setSyncedId(null);
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!target) return;
+    setError(null);
+
+    if (isOffline) {
+      setError("Offline — cannot update credentials until connection returns.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await updateCredentials({
+        userId: target._id,
+        qualification: qualification.trim() || undefined,
+        registrationNo: registrationNo.trim() || undefined,
+      });
+      onOpenChange(false);
+      onSuccess(`Updated credentials for ${target.name}.`);
+    } catch (err) {
+      setError(extractErrorMessage(err, "Could not update credentials."));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(next) => {
+        if (!next) setError(null);
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit doctor credentials</DialogTitle>
+          <DialogDescription>
+            {target
+              ? `Printed beneath ${target.name}'s signature on signed A4 reports.`
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+          <div className="space-y-1.5">
+            <Label htmlFor="edit-qualification">Qualification</Label>
+            <Input
+              id="edit-qualification"
+              value={qualification}
+              onChange={(e) => setQualification(e.target.value)}
+              placeholder="e.g. MD Pathology"
+              disabled={submitting || isOffline}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="edit-reg-no">Registration No</Label>
+            <Input
+              id="edit-reg-no"
+              value={registrationNo}
+              onChange={(e) => setRegistrationNo(e.target.value)}
+              placeholder="e.g. AMC-2019-04821"
+              className="tabular-nums"
+              disabled={submitting || isOffline}
+            />
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] leading-5 text-[#B42318]"
+            >
+              {error}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitting || isOffline}>
+              {submitting ? "Saving..." : "Save credentials"}
             </Button>
           </DialogFooter>
         </form>

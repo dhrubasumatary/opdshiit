@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { useConvex, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { PAYMENT_MODE_LABELS, PAYMENT_MODES } from "../../convex/lib/constants";
@@ -42,6 +42,7 @@ export function AdminDailyCollectionTab({
   isOffline: boolean;
   onNotice: (kind: "success" | "error", text: string) => void;
 }) {
+  const convex = useConvex();
   const todayIst = useIstToday();
   const yesterdayIst = getYesterdayIst(todayIst);
 
@@ -50,6 +51,7 @@ export function AdminDailyCollectionTab({
     "all" | "discounts" | "due_payments" | "pending_dues"
   >("all");
   const [collectTarget, setCollectTarget] = useState<Doc<"bills"> | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const summary = useQuery(api.collection.getDailySummary, { businessDate });
 
@@ -93,58 +95,86 @@ export function AdminDailyCollectionTab({
     { initialNumItems: 25 }
   );
 
-  function exportCsv() {
-    const rows = ledgerTab === "discounts" ? discountedBills : allBills;
-    const header = [
-      "Bill No",
-      "Lab No",
-      "Date IST",
-      "Patient",
-      "UHID",
-      "Mode",
-      "Gross (INR)",
-      "Discount (INR)",
-      "Net (INR)",
-      "Received (INR)",
-      "Due (INR)",
-      "Status",
-      "Discount Approver",
-    ];
-    const lines = [
-      header.map(csvCell).join(","),
-      ...rows.map((b) =>
-        [
-          b.billNo,
-          b.labNo ?? "",
-          formatIstDateTime(b.createdAt),
-          b.patientSnapshot.fullName,
-          b.patientSnapshot.uhid,
-          PAYMENT_MODE_LABELS[b.paymentMode],
-          (b.grossPaise / 100).toFixed(2),
-          (b.discountPaise / 100).toFixed(2),
-          (b.netPaise / 100).toFixed(2),
-          (b.receivedPaise / 100).toFixed(2),
-          (b.duePaise / 100).toFixed(2),
-          b.status,
-          b.discountApprover ?? "",
-        ]
-          .map(csvCell)
-          .join(",")
-      ),
-    ];
+  async function exportCsv() {
+    if (exporting || isOffline) return;
+    setExporting(true);
+    try {
+      const discountedOnly = ledgerTab === "discounts";
+      const { rows, truncated } = await convex.query(
+        api.collection.exportDailyBills,
+        {
+          businessDate,
+          discountedOnly,
+        }
+      );
 
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `opd-desk-collection-${businessDate}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+      const header = [
+        "Bill No",
+        "Lab No",
+        "Date IST",
+        "Patient",
+        "UHID",
+        "Mode",
+        "Gross (INR)",
+        "Discount (INR)",
+        "Net (INR)",
+        "Received (INR)",
+        "Due (INR)",
+        "Status",
+        "Discount Approver",
+      ];
+      const lines = [
+        header.map(csvCell).join(","),
+        ...rows.map((b) =>
+          [
+            b.billNo,
+            b.labNo ?? "",
+            formatIstDateTime(b.createdAt),
+            b.patientSnapshot.fullName,
+            b.patientSnapshot.uhid,
+            PAYMENT_MODE_LABELS[b.paymentMode],
+            (b.grossPaise / 100).toFixed(2),
+            (b.discountPaise / 100).toFixed(2),
+            (b.netPaise / 100).toFixed(2),
+            (b.receivedPaise / 100).toFixed(2),
+            (b.duePaise / 100).toFixed(2),
+            b.status,
+            b.discountApprover ?? "",
+          ]
+            .map(csvCell)
+            .join(",")
+        ),
+      ];
+
+      // UTF-8 BOM ensures Excel on Windows displays ₹ / accented names cleanly.
+      const blob = new Blob([`\uFEFF${lines.join("\n")}`], {
+        type: "text/csv;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `opd-desk-collection-${businessDate}${discountedOnly ? "-discounts" : ""}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+
+      if (truncated) {
+        onNotice(
+          "error",
+          `Exported first 500 rows for ${businessDate} (day has more than 500 bills).`
+        );
+      }
+    } catch {
+      onNotice("error", "Could not export CSV.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   const canExport =
-    (ledgerTab === "all" && allBills.length > 0) ||
-    (ledgerTab === "discounts" && discountedBills.length > 0);
+    !isOffline &&
+    !exporting &&
+    ((ledgerTab === "all" && allBills.length > 0) ||
+      (ledgerTab === "discounts" && discountedBills.length > 0));
 
   return (
     <div className="space-y-4">
@@ -182,9 +212,9 @@ export function AdminDailyCollectionTab({
           variant="outline"
           size="sm"
           disabled={!canExport}
-          onClick={exportCsv}
+          onClick={() => void exportCsv()}
         >
-          Export CSV
+          {exporting ? "Exporting..." : "Export CSV"}
         </Button>
       </div>
 

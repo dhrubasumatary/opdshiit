@@ -267,6 +267,16 @@ export const seedInitialUsers = internalMutation({
         .unique();
 
       if (existing !== null) {
+        if (
+          user.role === "doctor" &&
+          (!existing.qualification || !existing.registrationNo)
+        ) {
+          await ctx.db.patch("users", existing._id, {
+            qualification: existing.qualification || "MD Pathology",
+            registrationNo: existing.registrationNo || "AMC-2019-04821",
+            updatedAt: Date.now(),
+          });
+        }
         results.push({
           username: user.username,
           role: user.role,
@@ -275,21 +285,16 @@ export const seedInitialUsers = internalMutation({
         continue;
       }
 
-      const userId = await createStaffAccount(ctx, {
+      await createStaffAccount(ctx, {
         name: user.name,
         username: user.username,
         password,
         role: user.role,
+        qualification: user.role === "doctor" ? "MD Pathology" : undefined,
+        registrationNo: user.role === "doctor" ? "AMC-2019-04821" : undefined,
         actorName: "System (seed)",
         via: "seed_script",
       });
-
-      if (user.role === "doctor") {
-        await ctx.db.patch("users", userId, {
-          qualification: "MBBS, MD (Pathology)",
-          registrationNo: "AMC-PROTOTYPE-001",
-        });
-      }
 
       results.push({
         username: user.username,

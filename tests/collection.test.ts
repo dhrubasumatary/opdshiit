@@ -194,13 +194,74 @@ describe("Step 6 daily collection, dues ledger, and reconciliation", () => {
     const summary = await admin.query(api.collection.getDailySummary, {
       businessDate: today,
     });
+    // Same-day settlements fold into collectedPaise and decrement duePaise so Collected + Due = Net.
     expect(summary.grossPaise).toBe(120000);
-    expect(summary.collectedPaise).toBe(50000);
-    expect(summary.oldDuesCollectedPaise).toBe(70000);
+    expect(summary.netPaise).toBe(120000);
+    expect(summary.collectedPaise).toBe(120000);
+    expect(summary.oldDuesCollectedPaise).toBe(0);
+    expect(summary.duePaise).toBe(0);
     expect(summary.totalCollectedPaise).toBe(120000);
     expect(summary.byPaymentMode.cash).toBe(50000);
     expect(summary.byPaymentMode.upi).toBe(30000);
     expect(summary.byPaymentMode.card).toBe(40000);
+
+    // Full-day bounded export query returns today's bill for admin, rejects non-admins.
+    const exported = await admin.query(api.collection.exportDailyBills, {
+      businessDate: today,
+    });
+    expect(exported.rows).toHaveLength(1);
+    expect(exported.truncated).toBe(false);
+    await expect(
+      reception.query(api.collection.exportDailyBills, { businessDate: today })
+    ).rejects.toThrow(/FORBIDDEN/);
+
+    // Cross-day due settlement credits today's oldDuesCollectedPaise without mutating yesterday's duePaise.
+    const priorBill = await reception.mutation(api.bills.create, {
+      patientId,
+      items: [{ kind: "service", serviceId: usg._id, quantity: 1 }],
+      paymentMode: "cash",
+      receivedPaise: 50000,
+      idempotencyKey: "coll-bill-crossday",
+    });
+    const priorDate = "2026-01-10";
+    await t.run(async (ctx) => {
+      await ctx.db.patch("bills", priorBill.billId, {
+        businessDate: priorDate,
+      });
+      await ctx.db.insert("dailyCounters", {
+        businessDate: priorDate,
+        billCount: 1,
+        cancelledCount: 0,
+        grossPaise: 120000,
+        discountPaise: 0,
+        netPaise: 120000,
+        collectedPaise: 50000,
+        oldDuesCollectedPaise: 0,
+        duePaise: 70000,
+        cancelledPaise: 0,
+        byPaymentMode: { cash: 50000, upi: 0, card: 0, bank: 0, split: 0 },
+        updatedAt: Date.now(),
+      });
+    });
+
+    await reception.mutation(api.collection.recordDuePayment, {
+      billId: priorBill.billId,
+      expectedVersion: 1,
+      amountPaise: 70000,
+      paymentMode: "upi",
+      idempotencyKey: "due-crossday-1",
+    });
+
+    const todayAfter = await admin.query(api.collection.getDailySummary, {
+      businessDate: today,
+    });
+    expect(todayAfter.oldDuesCollectedPaise).toBe(70000);
+    expect(todayAfter.byPaymentMode.upi).toBe(100000);
+    const priorAfter = await admin.query(api.collection.getDailySummary, {
+      businessDate: priorDate,
+    });
+    expect(priorAfter.collectedPaise).toBe(50000);
+    expect(priorAfter.duePaise).toBe(70000);
 
     // Due-settled bills cannot be cancelled directly.
     await expect(
@@ -215,7 +276,7 @@ describe("Step 6 daily collection, dues ledger, and reconciliation", () => {
       businessDate: today,
       paginationOpts: { numItems: 10, cursor: null },
     });
-    expect(payments.page).toHaveLength(2);
+    expect(payments.page).toHaveLength(3);
 
     const byBill = await reception.query(api.collection.listDuePaymentsByBill, {
       billId: bill.billId,

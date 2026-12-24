@@ -152,10 +152,10 @@ describe("Step 5 templates, draft entry, doctor-only sign-off, and immutable ame
     expect(afterSign?.order.status).toBe("signed_off");
     expect(afterSign?.latestVersion?.contentHtml).not.toContain("<script>");
     expect(afterSign?.latestVersion?.signedOffQualification).toBe(
-      "MBBS, MD (Pathology)"
+      "MD Pathology"
     );
     expect(afterSign?.latestVersion?.signedOffRegistrationNo).toBe(
-      "AMC-PROTOTYPE-001"
+      "AMC-2019-04821"
     );
 
     const v1Snapshot = afterSign!.latestVersion!;

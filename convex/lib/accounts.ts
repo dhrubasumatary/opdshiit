@@ -77,6 +77,8 @@ export async function createStaffAccount(
     username: string;
     password: string;
     role: AppRole;
+    qualification?: string;
+    registrationNo?: string;
     actorUserId?: Id<"users">;
     actorName: string;
     via?: string;
@@ -115,11 +117,15 @@ export async function createStaffAccount(
   }
 
   const now = Date.now();
+  const qualification = input.qualification?.trim() || undefined;
+  const registrationNo = input.registrationNo?.trim() || undefined;
   const userId = await ctx.db.insert("users", {
     name: trimmedName,
     username: normalizedUsername,
     role: input.role,
     isActive: true,
+    qualification,
+    registrationNo,
     createdAt: now,
     updatedAt: now,
   });

@@ -201,6 +201,8 @@ export const createStaff = mutation({
     username: v.string(),
     password: v.string(),
     role: userRoleValidator,
+    qualification: v.optional(v.string()),
+    registrationNo: v.optional(v.string()),
   },
   returns: v.id("users"),
   handler: async (ctx, args) => {
@@ -210,10 +212,55 @@ export const createStaff = mutation({
       username: args.username,
       password: args.password,
       role: args.role,
+      qualification: args.qualification,
+      registrationNo: args.registrationNo,
       actorUserId: actor._id,
       actorName: actor.name,
       via: "admin_ui",
     });
+  },
+});
+
+/**
+ * Admin-only: update doctor credentials printed on signed reports.
+ */
+export const updateStaffCredentials = mutation({
+  args: {
+    userId: v.id("users"),
+    qualification: v.optional(v.string()),
+    registrationNo: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { userId, qualification, registrationNo }) => {
+    const actor = await requireRole(ctx, ["admin"]);
+    const target = await ctx.db.get("users", userId);
+    if (target === null) {
+      throw new ConvexError("USER_NOT_FOUND");
+    }
+
+    const nextQualification = qualification?.trim() || undefined;
+    const nextRegistrationNo = registrationNo?.trim() || undefined;
+    await ctx.db.patch("users", userId, {
+      qualification: nextQualification,
+      registrationNo: nextRegistrationNo,
+      updatedAt: Date.now(),
+    });
+
+    await recordAuditLog(ctx, {
+      actorUserId: actor._id,
+      actorName: actor.name,
+      action: "user.credentials_updated",
+      targetTable: "users",
+      targetId: userId,
+      summary: `Updated credentials for "${target.username}"`,
+      metadata: {
+        username: target.username,
+        role: target.role,
+        via: "admin_ui",
+      },
+    });
+
+    return null;
   },
 });
 
