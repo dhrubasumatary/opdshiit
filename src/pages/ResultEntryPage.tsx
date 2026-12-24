@@ -1,52 +1,32 @@
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { Badge } from "../components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../components/ui/card";
 
 export function ResultEntryPage() {
   const ctx = useQuery(api.users.getScreenContext, { screen: "resultEntry" });
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Result entry</h1>
-          <p className="text-sm text-muted-foreground">
-            Enter findings using rich text templates, save drafts, sign off, and print reports.
-          </p>
-        </div>
-        {ctx && (
-          <div className="flex items-center gap-2">
-            <Badge variant="outline">Role: {ctx.role}</Badge>
-            <Badge variant={ctx.canSignOff ? "success" : "secondary"}>
-              {ctx.canSignOff
-                ? "Can sign off reports"
-                : "Cannot sign off (doctor only)"}
-            </Badge>
-          </div>
-        )}
-      </div>
+    <div className="mx-auto max-w-[760px] space-y-4 pt-2">
+      <h1 className="text-[20px] leading-[28px] font-semibold text-[#111C21]">
+        Result entry
+      </h1>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Templates, drafts, sign-off & report print</CardTitle>
-          <CardDescription>Planned for Step 5</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm text-muted-foreground">
-          <p>
-            Lab staff will collect samples, pick an editable rich text template, enter results, and save drafts.
-          </p>
-          <p>
-            Only active <strong className="text-foreground">doctor</strong> accounts can sign off reports. Admins can view this screen but cannot sign off.
-          </p>
-        </CardContent>
-      </Card>
+      {ctx === undefined ? (
+        <div className="rounded-[8px] border border-[#DCE2E6] bg-white p-5 space-y-3" aria-busy="true">
+          <div className="opd-skel h-5 w-48" />
+          <div className="opd-skel h-24 w-full" />
+        </div>
+      ) : (
+        <div className="rounded-[8px] border border-[#DCE2E6] bg-white">
+          <div className="border-b border-[#DCE2E6] px-5 py-4 text-[14px] text-[#111C21]">
+            {ctx.canSignOff
+              ? "Sign-off access: enabled for your doctor account."
+              : "Sign-off access: disabled. Only doctor accounts can sign off reports."}
+          </div>
+          <div className="px-5 py-6 text-[14px] text-[#64747C]">
+            Select an order from the Worklist once Step 5 (templates, drafts, sign-off, and report printing) is built.
+          </div>
+        </div>
+      )}
     </div>
   );
 }

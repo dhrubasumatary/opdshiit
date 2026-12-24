@@ -1,23 +1,21 @@
 import { useMemo } from "react";
 import { ConvexError } from "convex/values";
 import { useConvexAuth, useQuery } from "convex/react";
-import { Navigate, Route, Routes } from "react-router";
+import { Link, Navigate, Route, Routes } from "react-router";
 import { api } from "../convex/_generated/api";
 import { getHomeRouteForRole, SCREEN_ACCESS } from "../convex/lib/constants";
 import { AppShell } from "./components/AppShell";
-import { LoginPage } from "./pages/LoginPage";
-import { FrontDeskPage } from "./pages/FrontDeskPage";
-import { WorklistPage } from "./pages/WorklistPage";
-import { ResultEntryPage } from "./pages/ResultEntryPage";
-import { AdminPage } from "./pages/AdminPage";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
 import { Button } from "./components/ui/button";
-import { Link } from "react-router";
+import { AdminPage } from "./pages/AdminPage";
+import { FrontDeskPage } from "./pages/FrontDeskPage";
+import { LoginPage } from "./pages/LoginPage";
+import { ResultEntryPage } from "./pages/ResultEntryPage";
+import { WorklistPage } from "./pages/WorklistPage";
 
 function FullPageStatus({ message }: { message: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6">
-      <p className="text-sm text-muted-foreground">{message}</p>
+    <div className="flex min-h-screen items-center justify-center bg-[#F3F5F7] p-6">
+      <p className="text-[14px] text-[#64747C]">{message}</p>
     </div>
   );
 }
@@ -53,20 +51,20 @@ function ProtectedRoute({
   if (!allowed) {
     return (
       <AppShell user={user}>
-        <div className="mx-auto max-w-lg py-12">
-          <Card>
-            <CardHeader>
-              <CardTitle>Access restricted</CardTitle>
-              <CardDescription>
+        <div className="mx-auto max-w-[520px] pt-8">
+          <div className="rounded-[8px] border border-[#DCE2E6] bg-white p-6 space-y-4">
+            <div className="space-y-1">
+              <h1 className="text-[20px] leading-[28px] font-semibold text-[#111C21]">
+                Access restricted
+              </h1>
+              <p className="text-[14px] text-[#64747C]">
                 Your role ({user.role}) cannot open this screen.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button asChild>
-                <Link to={getHomeRouteForRole(user.role)}>Go to your workspace</Link>
-              </Button>
-            </CardContent>
-          </Card>
+              </p>
+            </div>
+            <Button asChild>
+              <Link to={getHomeRouteForRole(user.role)}>Go to your workspace</Link>
+            </Button>
+          </div>
         </div>
       </AppShell>
     );

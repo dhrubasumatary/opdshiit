@@ -1,11 +1,10 @@
 import { useAuthActions } from "@convex-dev/auth/react";
-import { ClipboardList, FileText, Hospital, LogOut, Shield, Users } from "lucide-react";
 import { NavLink, useNavigate } from "react-router";
 import type { Id } from "../../convex/_generated/dataModel";
 import { SCREEN_ACCESS, type AppRole } from "../../convex/lib/constants";
 import { getIstBusinessDate } from "../lib/format";
 import { cn } from "../lib/utils";
-import { Badge } from "./ui/badge";
+import { OfflineBanner } from "./OfflineBanner";
 import { Button } from "./ui/button";
 
 export type CurrentUser = {
@@ -29,12 +28,11 @@ const NAV_ITEMS: ReadonlyArray<{
   to: string;
   label: string;
   screen: keyof typeof SCREEN_ACCESS;
-  icon: typeof Users;
 }> = [
-  { to: "/front-desk", label: "Front desk", screen: "frontDesk", icon: Users },
-  { to: "/worklist", label: "Worklist", screen: "worklist", icon: ClipboardList },
-  { to: "/result-entry", label: "Result entry", screen: "resultEntry", icon: FileText },
-  { to: "/admin", label: "Admin", screen: "admin", icon: Shield },
+  { to: "/front-desk", label: "Front desk", screen: "frontDesk" },
+  { to: "/worklist", label: "Worklist", screen: "worklist" },
+  { to: "/result-entry", label: "Result entry", screen: "resultEntry" },
+  { to: "/admin", label: "Admin", screen: "admin" },
 ];
 
 export function AppShell({
@@ -57,65 +55,54 @@ export function AppShell({
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 border-b bg-card">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-5">
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <Hospital className="size-4" />
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold tracking-tight">OPD Desk</span>
-                <Badge variant="secondary" className="text-[11px]">
-                  Prototype
-                </Badge>
-              </div>
-            </div>
+    <div className="flex min-h-screen flex-col bg-[#F3F5F7]">
+      <header className="sticky top-0 z-30 h-[48px] border-b border-[#DCE2E6] bg-white">
+        <div className="mx-auto flex h-full max-w-[960px] items-center justify-between gap-4 px-5">
+          <div className="flex h-full items-center gap-6">
+            <span className="text-[15px] font-semibold tracking-tight text-[#111C21] whitespace-nowrap">
+              OPD Desk
+            </span>
 
-            <nav className="flex items-center gap-1" aria-label="Main navigation">
-              {visibleNav.map(({ to, label, icon: Icon }) => (
+            <nav className="flex h-full items-center gap-1" aria-label="Main navigation">
+              {visibleNav.map(({ to, label }) => (
                 <NavLink
                   key={to}
                   to={to}
                   className={({ isActive }) =>
                     cn(
-                      "inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors",
+                      "flex h-full items-center border-b-2 px-2.5 text-[14px] font-medium whitespace-nowrap transition-colors duration-[120ms]",
                       isActive
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                        ? "border-[#0B5D6B] text-[#111C21]"
+                        : "border-transparent text-[#43535B] hover:text-[#111C21]"
                     )
                   }
                 >
-                  <Icon className="size-4" />
                   {label}
                 </NavLink>
               ))}
             </nav>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-muted-foreground sm:inline">
-              IST {getIstBusinessDate()}
+          <div className="flex items-center gap-4">
+            <span className="hidden tabular-nums text-[13px] text-[#64747C] md:inline whitespace-nowrap">
+              {getIstBusinessDate()}
             </span>
-            <div className="flex items-center gap-2 border-l pl-3">
-              <div className="text-right leading-tight">
-                <div className="text-xs font-medium">{user.name}</div>
-                <div className="text-[11px] text-muted-foreground">{user.username}</div>
-              </div>
-              <Badge variant={user.role === "doctor" ? "default" : "outline"}>
-                {ROLE_LABELS[user.role]}
-              </Badge>
-            </div>
+            <span className="hidden text-[14px] text-[#111C21] sm:inline whitespace-nowrap">
+              {user.name}{" "}
+              <span className="text-[#64747C]">({ROLE_LABELS[user.role]})</span>
+            </span>
             <Button variant="ghost" size="sm" onClick={handleSignOut}>
-              <LogOut className="size-4" />
               Sign out
             </Button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-6">{children}</main>
+      <OfflineBanner message="Offline — showing last loaded data. Changes are paused until connection returns." />
+
+      <main className="mx-auto w-full max-w-[960px] flex-1 px-5 py-8">
+        {children}
+      </main>
     </div>
   );
 }

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import { KeyRound, Plus, ShieldCheck, UserCheck, UserX } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import {
@@ -11,16 +10,9 @@ import {
   type AppRole,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
-import { formatIstDateTime } from "../lib/format";
+import { useIsOffline } from "../components/OfflineBanner";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -46,6 +38,8 @@ import {
   TableHeader,
   TableRow,
 } from "../components/ui/table";
+import { formatIstDateTime } from "../lib/format";
+import { cn } from "../lib/utils";
 
 const ROLE_LABELS: Record<AppRole, string> = {
   admin: "Admin",
@@ -66,10 +60,16 @@ type StaffRow = {
 
 export function AdminPage() {
   const me = useQuery(api.users.me);
+  const isOffline = useIsOffline();
+
   const [activeTab, setActiveTab] = useState<"staff" | "audit">("staff");
   const [roleFilter, setRoleFilter] = useState<"all" | AppRole>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
-  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+    nonce: number;
+  } | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [resetTarget, setResetTarget] = useState<StaffRow | null>(null);
@@ -77,8 +77,7 @@ export function AdminPage() {
 
   const staffArgs = {
     role: roleFilter === "all" ? undefined : roleFilter,
-    isActive:
-      statusFilter === "all" ? undefined : statusFilter === "active",
+    isActive: statusFilter === "all" ? undefined : statusFilter === "active",
   };
 
   const {
@@ -102,23 +101,28 @@ export function AdminPage() {
   const setStaffActive = useMutation(api.users.setStaffActive);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
 
+  function showNotice(kind: "success" | "error", text: string) {
+    setNotice({ kind, text, nonce: Date.now() });
+  }
+
   async function handleToggleActive(row: StaffRow, nextActive: boolean) {
+    if (isOffline) return;
     setNotice(null);
     setActionBusyId(row._id);
     try {
       const res = await setStaffActive({ userId: row._id, isActive: nextActive });
-      setNotice({
-        kind: "success",
-        text: nextActive
+      showNotice(
+        "success",
+        nextActive
           ? `Reactivated "${row.username}".`
-          : `Deactivated "${row.username}" (${res.revokedSessions} active session${res.revokedSessions === 1 ? "" : "s"} revoked).`,
-      });
+          : `Deactivated "${row.username}" (${res.revokedSessions} active session${res.revokedSessions === 1 ? "" : "s"} revoked).`
+      );
       setDeactivateTarget(null);
     } catch (error) {
-      setNotice({
-        kind: "error",
-        text: extractErrorMessage(error, "Could not update account status."),
-      });
+      showNotice(
+        "error",
+        extractErrorMessage(error, "Could not update account status.")
+      );
     } finally {
       setActionBusyId(null);
     }
@@ -126,172 +130,176 @@ export function AdminPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Admin</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage staff accounts, roles, and access. Services and daily collection arrive in Steps 3 and 6.
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE2E6]">
+        <div className="flex items-center gap-6">
+          <h1 className="pb-3 text-[20px] leading-[28px] font-semibold text-[#111C21]">
+            Admin
+          </h1>
+          <div className="flex items-center gap-1" role="tablist" aria-label="Admin sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "staff"}
+              onClick={() => setActiveTab("staff")}
+              className={cn(
+                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium transition-colors duration-[120ms] cursor-pointer",
+                activeTab === "staff"
+                  ? "border-[#0B5D6B] text-[#111C21]"
+                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
+              )}
+            >
+              Staff
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "audit"}
+              onClick={() => setActiveTab("audit")}
+              className={cn(
+                "border-b-2 px-2.5 pb-3 pt-1 text-[14px] font-medium transition-colors duration-[120ms] cursor-pointer",
+                activeTab === "audit"
+                  ? "border-[#0B5D6B] text-[#111C21]"
+                  : "border-transparent text-[#43535B] hover:text-[#111C21]"
+              )}
+            >
+              Audit log
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant={activeTab === "staff" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("staff")}
-          >
-            Staff
-          </Button>
-          <Button
-            variant={activeTab === "audit" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("audit")}
-          >
-            Audit log
-          </Button>
-          <Button variant="outline" size="sm" disabled>
-            Services (Step 3)
-          </Button>
-          <Button variant="outline" size="sm" disabled>
-            Daily collection (Step 6)
-          </Button>
-        </div>
+
+        {activeTab === "staff" && (
+          <div className="pb-2.5">
+            <Button onClick={() => setCreateOpen(true)} disabled={isOffline}>
+              Add staff
+            </Button>
+          </div>
+        )}
       </div>
 
       {notice && (
         <div
+          key={notice.nonce}
           role={notice.kind === "error" ? "alert" : "status"}
-          className={
+          className={cn(
+            "rounded-[6px] border px-4 py-2.5 text-[14px]",
             notice.kind === "error"
-              ? "rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-              : "rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"
-          }
+              ? "border-[#F3C4C0] bg-[#FDF2F2] text-[#B42318]"
+              : "opd-feedback-wash border-[#DCE2E6] bg-white text-[#111C21]"
+          )}
         >
           {notice.text}
         </div>
       )}
 
       {activeTab === "staff" ? (
-        <Card>
-          <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <CardTitle className="text-base">Staff accounts</CardTitle>
-              <CardDescription>
-                One role per user. Deactivating an account immediately revokes active sessions.
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={roleFilter}
-                onValueChange={(value) => setRoleFilter(value as "all" | AppRole)}
-              >
-                <SelectTrigger className="w-[140px]" aria-label="Filter by role">
-                  <SelectValue placeholder="All roles" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All roles</SelectItem>
-                  {ROLES.map((role) => (
-                    <SelectItem key={role} value={role}>
-                      {ROLE_LABELS[role]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Select
+              value={roleFilter}
+              onValueChange={(value) => setRoleFilter(value as "all" | AppRole)}
+            >
+              <SelectTrigger className="w-[150px]" aria-label="Filter by role">
+                <SelectValue placeholder="All roles" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All roles</SelectItem>
+                {ROLES.map((role) => (
+                  <SelectItem key={role} value={role}>
+                    {ROLE_LABELS[role]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-              <Select
-                value={statusFilter}
-                onValueChange={(value) =>
-                  setStatusFilter(value as "all" | "active" | "inactive")
-                }
-              >
-                <SelectTrigger className="w-[140px]" aria-label="Filter by status">
-                  <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All statuses</SelectItem>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="inactive">Inactive</SelectItem>
-                </SelectContent>
-              </Select>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) =>
+                setStatusFilter(value as "all" | "active" | "inactive")
+              }
+            >
+              <SelectTrigger className="w-[150px]" aria-label="Filter by status">
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="inactive">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
-              <Button onClick={() => setCreateOpen(true)}>
-                <Plus className="size-4" />
-                Add staff
-              </Button>
-            </div>
-          </CardHeader>
-
-          <CardContent className="p-0">
+          <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
             <Table>
               <TableHeader>
-                <TableRow>
+                <TableRow className="hover:bg-transparent">
                   <TableHead>Name</TableHead>
                   <TableHead>Username</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Updated (IST)</TableHead>
+                  <TableHead>Updated</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {staffStatus === "LoadingFirstPage" && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                      Loading staff accounts...
-                    </TableCell>
-                  </TableRow>
-                )}
+                {staffStatus === "LoadingFirstPage" &&
+                  Array.from({ length: 4 }).map((_, index) => (
+                    <TableRow key={index} className="hover:bg-transparent">
+                      <TableCell colSpan={6}>
+                        <div className="opd-skel h-6 w-full" />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+
                 {staffStatus !== "LoadingFirstPage" && staffRows.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                      No staff accounts match the selected filters.
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={6} className="py-8 text-center text-[#64747C]">
+                      No staff accounts match these filters.
                     </TableCell>
                   </TableRow>
                 )}
+
                 {staffRows.map((row) => {
                   const isSelf = me?._id === row._id;
                   const busy = actionBusyId === row._id;
                   return (
                     <TableRow key={row._id}>
-                      <TableCell className="font-medium">
+                      <TableCell className="font-medium text-[#111C21]">
                         {row.name}
                         {isSelf && (
-                          <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          <span className="ml-1.5 font-normal text-[#64747C]">
                             (you)
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {row.username}
+                      <TableCell className="text-[#43535B]">{row.username}</TableCell>
+                      <TableCell className="text-[#43535B]">
+                        {ROLE_LABELS[row.role]}
                       </TableCell>
                       <TableCell>
-                        <Badge variant={row.role === "doctor" ? "default" : "outline"}>
-                          {ROLE_LABELS[row.role]}
-                        </Badge>
+                        {row.isActive ? (
+                          <span className="opd-status-fade text-[#111C21]">Active</span>
+                        ) : (
+                          <Badge variant="destructive" className="opd-status-fade">
+                            Inactive
+                          </Badge>
+                        )}
                       </TableCell>
-                      <TableCell>
-                        <Badge variant={row.isActive ? "success" : "destructive"}>
-                          {row.isActive ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                      <TableCell className="tabular-nums text-[#64747C] whitespace-nowrap">
                         {formatIstDateTime(row.updatedAt)}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
+                        <div className="flex justify-end gap-4">
                           <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={busy}
+                            variant="link"
+                            disabled={busy || isOffline}
                             onClick={() => setResetTarget(row)}
                           >
-                            <KeyRound className="size-3.5" />
                             Reset password
                           </Button>
                           {row.isActive ? (
                             <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={busy || isSelf}
+                              variant="link"
+                              disabled={busy || isSelf || isOffline}
                               title={
                                 isSelf
                                   ? "You cannot deactivate your own active account."
@@ -299,17 +307,14 @@ export function AdminPage() {
                               }
                               onClick={() => setDeactivateTarget(row)}
                             >
-                              <UserX className="size-3.5" />
                               Deactivate
                             </Button>
                           ) : (
                             <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={busy}
+                              variant="link"
+                              disabled={busy || isOffline}
                               onClick={() => handleToggleActive(row, true)}
                             >
-                              <UserCheck className="size-3.5" />
                               Reactivate
                             </Button>
                           )}
@@ -322,93 +327,83 @@ export function AdminPage() {
             </Table>
 
             {staffStatus === "CanLoadMore" && (
-              <div className="flex justify-center border-t p-3">
+              <div className="flex justify-center border-t border-[#DCE2E6] py-3">
                 <Button variant="outline" size="sm" onClick={() => loadMoreStaff(20)}>
                   Load more
                 </Button>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </section>
+        </div>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="size-4 text-muted-foreground" />
-              Account change audit log
-            </CardTitle>
-            <CardDescription>
-              Logs staff creation, deactivation, reactivation, and password resets. Login/logout events are not logged in Step 1.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>When (IST)</TableHead>
-                  <TableHead>Actor</TableHead>
-                  <TableHead>Action</TableHead>
-                  <TableHead>Summary</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {auditStatus === "LoadingFirstPage" && (
-                  <TableRow>
-                    <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
-                      Loading audit logs...
+        <section className="overflow-hidden rounded-[8px] border border-[#DCE2E6] bg-white">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>When</TableHead>
+                <TableHead>Actor</TableHead>
+                <TableHead>Action</TableHead>
+                <TableHead>Summary</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {auditStatus === "LoadingFirstPage" &&
+                Array.from({ length: 4 }).map((_, index) => (
+                  <TableRow key={index} className="hover:bg-transparent">
+                    <TableCell colSpan={4}>
+                      <div className="opd-skel h-6 w-full" />
                     </TableCell>
-                  </TableRow>
-                )}
-                {auditStatus !== "LoadingFirstPage" && auditRows.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
-                      No account audit records yet.
-                    </TableCell>
-                  </TableRow>
-                )}
-                {auditRows.map((entry) => (
-                  <TableRow key={entry._id}>
-                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                      {formatIstDateTime(entry.createdAt)}
-                    </TableCell>
-                    <TableCell className="text-sm">{entry.actorName}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" className="font-mono text-[11px]">
-                        {entry.action}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm">{entry.summary}</TableCell>
                   </TableRow>
                 ))}
-              </TableBody>
-            </Table>
 
-            {auditStatus === "CanLoadMore" && (
-              <div className="flex justify-center border-t p-3">
-                <Button variant="outline" size="sm" onClick={() => loadMoreAudit(20)}>
-                  Load more
-                </Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+              {auditStatus !== "LoadingFirstPage" && auditRows.length === 0 && (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={4} className="py-8 text-center text-[#64747C]">
+                    No account audit entries yet.
+                  </TableCell>
+                </TableRow>
+              )}
+
+              {auditRows.map((entry) => (
+                <TableRow key={entry._id}>
+                  <TableCell className="tabular-nums text-[#64747C] whitespace-nowrap">
+                    {formatIstDateTime(entry.createdAt)}
+                  </TableCell>
+                  <TableCell className="text-[#111C21]">{entry.actorName}</TableCell>
+                  <TableCell>
+                    <Badge variant="secondary">{entry.action}</Badge>
+                  </TableCell>
+                  <TableCell className="text-[#43535B]">{entry.summary}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+
+          {auditStatus === "CanLoadMore" && (
+            <div className="flex justify-center border-t border-[#DCE2E6] py-3">
+              <Button variant="outline" size="sm" onClick={() => loadMoreAudit(20)}>
+                Load more
+              </Button>
+            </div>
+          )}
+        </section>
       )}
 
       <CreateStaffDialog
         open={createOpen}
+        isOffline={isOffline}
         onOpenChange={setCreateOpen}
-        onSuccess={(username) => {
-          setNotice({ kind: "success", text: `Created staff account "${username}".` });
-        }}
+        onSuccess={(username) => showNotice("success", `Created staff account "${username}".`)}
       />
 
       <ResetPasswordDialog
         target={resetTarget}
         isSelf={resetTarget !== null && me?._id === resetTarget._id}
+        isOffline={isOffline}
         onOpenChange={(open) => {
           if (!open) setResetTarget(null);
         }}
-        onSuccess={(message) => setNotice({ kind: "success", text: message })}
+        onSuccess={(message) => showNotice("success", message)}
       />
 
       <Dialog
@@ -423,8 +418,7 @@ export function AdminPage() {
             <DialogDescription>
               {deactivateTarget && (
                 <>
-                  <strong>{deactivateTarget.name}</strong> ({deactivateTarget.username})
-                  will be signed out immediately and blocked from signing in until reactivated.
+                  {deactivateTarget.name} ({deactivateTarget.username}) will be signed out immediately and blocked from signing in until reactivated.
                 </>
               )}
             </DialogDescription>
@@ -439,14 +433,18 @@ export function AdminPage() {
             </Button>
             <Button
               variant="destructive"
-              disabled={deactivateTarget === null || actionBusyId === deactivateTarget._id}
+              disabled={
+                isOffline ||
+                deactivateTarget === null ||
+                actionBusyId === deactivateTarget._id
+              }
               onClick={() => {
                 if (deactivateTarget) {
                   void handleToggleActive(deactivateTarget, false);
                 }
               }}
             >
-              Deactivate account
+              Deactivate
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -457,10 +455,12 @@ export function AdminPage() {
 
 function CreateStaffDialog({
   open,
+  isOffline,
   onOpenChange,
   onSuccess,
 }: {
   open: boolean;
+  isOffline: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: (username: string) => void;
 }) {
@@ -484,6 +484,10 @@ function CreateStaffDialog({
     event.preventDefault();
     setError(null);
 
+    if (isOffline) {
+      setError("Offline — cannot create accounts until connection returns.");
+      return;
+    }
     if (name.trim().length < 2) {
       setError("Name must be at least 2 characters.");
       return;
@@ -528,21 +532,20 @@ function CreateStaffDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add staff account</DialogTitle>
+          <DialogTitle>Add staff</DialogTitle>
           <DialogDescription>
-            Assign one role. Share the temporary password with the staff member securely.
+            Create an account with one role and an initial password (minimum {MIN_PASSWORD_LENGTH} characters).
           </DialogDescription>
         </DialogHeader>
 
         <form className="space-y-4" onSubmit={handleSubmit} noValidate>
           <div className="space-y-1.5">
-            <Label htmlFor="staff-name">Full name</Label>
+            <Label htmlFor="staff-name">Name</Label>
             <Input
               id="staff-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Dr. Meera Nair"
-              disabled={submitting}
+              disabled={submitting || isOffline}
             />
           </div>
 
@@ -552,9 +555,8 @@ function CreateStaffDialog({
               id="staff-username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. meera.nair"
               autoComplete="off"
-              disabled={submitting}
+              disabled={submitting || isOffline}
             />
           </div>
 
@@ -563,7 +565,7 @@ function CreateStaffDialog({
             <Select
               value={role}
               onValueChange={(value) => setRole(value as AppRole)}
-              disabled={submitting}
+              disabled={submitting || isOffline}
             >
               <SelectTrigger id="staff-role">
                 <SelectValue />
@@ -579,22 +581,21 @@ function CreateStaffDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="staff-password">Initial password</Label>
+            <Label htmlFor="staff-password">Password</Label>
             <Input
               id="staff-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={`Minimum ${MIN_PASSWORD_LENGTH} characters`}
               autoComplete="new-password"
-              disabled={submitting}
+              disabled={submitting || isOffline}
             />
           </div>
 
           {error && (
             <div
               role="alert"
-              className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] leading-5 text-[#B42318]"
             >
               {error}
             </div>
@@ -609,7 +610,7 @@ function CreateStaffDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || isOffline}>
               {submitting ? "Creating..." : "Create account"}
             </Button>
           </DialogFooter>
@@ -622,11 +623,13 @@ function CreateStaffDialog({
 function ResetPasswordDialog({
   target,
   isSelf,
+  isOffline,
   onOpenChange,
   onSuccess,
 }: {
   target: StaffRow | null;
   isSelf: boolean;
+  isOffline: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: (message: string) => void;
 }) {
@@ -640,6 +643,10 @@ function ResetPasswordDialog({
     if (!target) return;
     setError(null);
 
+    if (isOffline) {
+      setError("Offline — cannot reset passwords until connection returns.");
+      return;
+    }
     const passwordErr = validateAppPassword(newPassword);
     if (passwordErr !== null) {
       setError(passwordErr);
@@ -681,9 +688,8 @@ function ResetPasswordDialog({
           <DialogDescription>
             {target && (
               <>
-                Set a new password for <strong>{target.name}</strong> ({target.username}).
-                All active sessions for this user will be revoked immediately.
-                {isSelf && " Because this is your own account, you will need to sign in again."}
+                Set a new password for {target.name} ({target.username}). Active sessions are revoked immediately.
+                {isSelf && " You will need to sign in again."}
               </>
             )}
           </DialogDescription>
@@ -697,16 +703,15 @@ function ResetPasswordDialog({
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder={`Minimum ${MIN_PASSWORD_LENGTH} characters`}
               autoComplete="new-password"
-              disabled={submitting}
+              disabled={submitting || isOffline}
             />
           </div>
 
           {error && (
             <div
               role="alert"
-              className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+              className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] leading-5 text-[#B42318]"
             >
               {error}
             </div>
@@ -721,7 +726,7 @@ function ResetPasswordDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || isOffline}>
               {submitting ? "Resetting..." : "Reset password"}
             </Button>
           </DialogFooter>

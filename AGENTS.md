@@ -14,6 +14,7 @@ collect sample -> enter result -> doctor signs off -> print report.
 - Convex, local deployment (`npx convex dev`; there is no `--local` flag)
 - Convex Auth v2 (`@convex-dev/auth@2.1.0`), username and password. No v1 patterns.
 - Check current official docs before writing Convex code.
+- Follow `DESIGN.md` for all UI colors, typography, patient strip, keyboard shortcuts, motion, and states.
 
 ## Roles (one per user)
 | Role | Can do |

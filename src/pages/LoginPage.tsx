@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useSignInWithUsernamePassword } from "@convex-dev/auth/methods/username-password/react";
-import { Hospital, LockKeyhole } from "lucide-react";
 import { useNavigate } from "react-router";
 import { api } from "../../convex/_generated/api";
 import {
@@ -9,14 +8,8 @@ import {
   MIN_PASSWORD_LENGTH,
   normalizeAppUsername,
 } from "../../convex/lib/constants";
+import { OfflineBanner, useIsOffline } from "../components/OfflineBanner";
 import { Button } from "../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 
@@ -42,7 +35,7 @@ function mapSignInError(
       return "Password cannot start or end with spaces.";
     case "RATE_LIMITED": {
       const seconds = Math.max(1, Math.ceil(userError.retryAfterMs / 1000));
-      return `Too many login attempts. Please wait ${seconds} seconds and try again.`;
+      return `Too many attempts. Wait ${seconds} seconds and try again.`;
     }
     case "OTHER_ERROR": {
       const detail =
@@ -61,6 +54,7 @@ export function LoginPage() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
   const { signIn, pending } = useSignInWithUsernamePassword(api.auth);
+  const isOffline = useIsOffline();
   const navigate = useNavigate();
 
   const [username, setUsername] = useState("");
@@ -76,6 +70,11 @@ export function LoginPage() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+
+    if (isOffline) {
+      setError("Offline — cannot sign in until connection returns.");
+      return;
+    }
 
     const normalizedUsername = normalizeAppUsername(username);
     if (!normalizedUsername) {
@@ -97,80 +96,66 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6">
-      <div className="w-full max-w-sm space-y-5">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <div className="flex size-11 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-            <Hospital className="size-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">OPD Desk</h1>
-            <p className="text-sm text-muted-foreground">
-              Hospital outpatient workflow prototype
+    <div className="flex min-h-screen flex-col bg-[#F3F5F7]">
+      <OfflineBanner message="Offline — cannot sign in until connection returns." />
+
+      <div className="flex flex-1 items-center justify-center px-5 py-12">
+        <div className="w-full max-w-[380px] space-y-5">
+          <div className="space-y-1">
+            <h1 className="text-[20px] leading-[28px] font-semibold tracking-tight text-[#111C21]">
+              OPD Desk
+            </h1>
+            <p className="text-[14px] text-[#64747C]">
+              Sign in with your staff account.
             </p>
           </div>
+
+          <form
+            className="space-y-4 rounded-[8px] border border-[#DCE2E6] bg-white p-6"
+            onSubmit={handleSubmit}
+            noValidate
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="login-username">Username</Label>
+              <Input
+                id="login-username"
+                name="username"
+                type="text"
+                autoComplete="username"
+                autoFocus
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={pending || isOffline}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="login-password">Password</Label>
+              <Input
+                id="login-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={pending || isOffline}
+              />
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="rounded-[6px] border border-[#F3C4C0] bg-[#FDF2F2] px-3 py-2 text-[14px] leading-5 text-[#B42318]"
+              >
+                {error}
+              </div>
+            )}
+
+            <Button type="submit" className="w-full" disabled={pending || isOffline}>
+              {pending ? "Signing in..." : "Sign in"}
+            </Button>
+          </form>
         </div>
-
-        <Card>
-          <CardHeader className="pb-4">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <LockKeyhole className="size-4 text-muted-foreground" />
-              Staff sign in
-            </CardTitle>
-            <CardDescription>
-              Use your assigned username and password.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-              <div className="space-y-1.5">
-                <Label htmlFor="login-username">Username</Label>
-                <Input
-                  id="login-username"
-                  name="username"
-                  type="text"
-                  autoComplete="username"
-                  autoFocus
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="e.g. admin"
-                  disabled={pending}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="login-password">Password</Label>
-                <Input
-                  id="login-password"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  disabled={pending}
-                />
-              </div>
-
-              {error && (
-                <div
-                  role="alert"
-                  className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
-                >
-                  {error}
-                </div>
-              )}
-
-              <Button type="submit" className="w-full" disabled={pending}>
-                {pending ? "Signing in..." : "Sign in"}
-              </Button>
-            </form>
-
-            <p className="mt-4 text-center text-xs text-muted-foreground">
-              Open signup is disabled. Contact an administrator for an account.
-            </p>
-          </CardContent>
-        </Card>
       </div>
     </div>
   );
