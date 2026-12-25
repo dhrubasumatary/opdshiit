@@ -1,14 +1,63 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
 import { recordAuditLog } from "./lib/audit";
 import { requireRole } from "./lib/auth";
 import { applyDailyCounterDelta } from "./lib/counters";
 import { toIstBusinessDate } from "./lib/dates";
 import { assertNonNegativePaise } from "./lib/money";
-import { paymentModeValidator } from "./schema";
+import {
+  breakdownFromPayment,
+  resolvePaymentLegsAndBreakdown,
+} from "./lib/payments";
+import {
+  paymentLegValidator,
+  paymentModeValidator,
+  type PaymentMode,
+} from "./schema";
 
 const FRONT_DESK_ROLES = ["reception", "admin"] as const;
+
+async function attachEffectivePaymentModes(
+  ctx: QueryCtx,
+  bills: Doc<"bills">[]
+) {
+  return await Promise.all(
+    bills.map(async (bill) => {
+      const dues = await ctx.db
+        .query("duePayments")
+        .withIndex("by_billId", (q) => q.eq("billId", bill._id))
+        .take(50);
+
+      const modeSet = new Set<PaymentMode>();
+      const settledTotal = dues.reduce((s, d) => s + d.amountPaise, 0);
+      const initialPaid = Math.max(0, bill.receivedPaise - settledTotal);
+
+      if (initialPaid > 0 || dues.length === 0) {
+        if (bill.paymentLegs && bill.paymentLegs.length > 0) {
+          for (const leg of bill.paymentLegs) modeSet.add(leg.mode);
+        } else {
+          modeSet.add(bill.paymentMode);
+        }
+      }
+      for (const d of dues) {
+        if (d.paymentLegs && d.paymentLegs.length > 0) {
+          for (const leg of d.paymentLegs) modeSet.add(leg.mode);
+        } else {
+          modeSet.add(d.paymentMode);
+        }
+      }
+
+      return {
+        ...bill,
+        effectiveModes:
+          modeSet.size > 0 ? Array.from(modeSet) : [bill.paymentMode],
+      };
+    })
+  );
+}
 
 /**
  * O(1) IST daily collection summary read from `dailyCounters` (zero `.collect()`).
@@ -83,33 +132,39 @@ export const listDailyBills = query({
   ) => {
     await requireRole(ctx, ["admin"]);
 
-    if (discountedOnly) {
-      return await ctx.db
-        .query("bills")
-        .withIndex("by_businessDate_hasDiscount", (q) =>
-          q.eq("businessDate", businessDate).eq("hasDiscount", true)
-        )
-        .order("desc")
-        .paginate(paginationOpts);
-    }
+    const result = discountedOnly
+      ? await ctx.db
+          .query("bills")
+          .withIndex("by_businessDate_hasDiscount", (q) =>
+            q.eq("businessDate", businessDate).eq("hasDiscount", true)
+          )
+          .order("desc")
+          .paginate(paginationOpts)
+      : status !== undefined
+        ? await ctx.db
+            .query("bills")
+            .withIndex("by_businessDate_status", (q) =>
+              q.eq("businessDate", businessDate).eq("status", status)
+            )
+            .order("desc")
+            .paginate(paginationOpts)
+        : await ctx.db
+            .query("bills")
+            .withIndex("by_businessDate_createdAt", (q) =>
+              q.eq("businessDate", businessDate)
+            )
+            .order("desc")
+            .paginate(paginationOpts);
 
-    if (status !== undefined) {
-      return await ctx.db
-        .query("bills")
-        .withIndex("by_businessDate_status", (q) =>
-          q.eq("businessDate", businessDate).eq("status", status)
-        )
-        .order("desc")
-        .paginate(paginationOpts);
-    }
+    const filteredPage =
+      discountedOnly && status !== undefined
+        ? result.page.filter((bill) => bill.status === status)
+        : result.page;
 
-    return await ctx.db
-      .query("bills")
-      .withIndex("by_businessDate_createdAt", (q) =>
-        q.eq("businessDate", businessDate)
-      )
-      .order("desc")
-      .paginate(paginationOpts);
+    return {
+      ...result,
+      page: await attachEffectivePaymentModes(ctx, filteredPage),
+    };
   },
 });
 
@@ -141,7 +196,7 @@ export const exportDailyBills = query({
           .take(501);
 
     return {
-      rows: rows.slice(0, 500),
+      rows: await attachEffectivePaymentModes(ctx, rows.slice(0, 500)),
       truncated: rows.length > 500,
     };
   },
@@ -192,11 +247,35 @@ export const listPendingDues = query({
   },
   handler: async (ctx, { paginationOpts }) => {
     await requireRole(ctx, FRONT_DESK_ROLES);
-    return await ctx.db
+    const result = await ctx.db
       .query("bills")
       .withIndex("by_status_createdAt", (q) => q.eq("status", "partial"))
       .order("asc")
       .paginate(paginationOpts);
+
+    return {
+      ...result,
+      page: await attachEffectivePaymentModes(ctx, result.page),
+    };
+  },
+});
+
+/**
+ * Bounded badge count for open partial bills shown on Front Desk.
+ */
+export const getPendingDuesCount = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireRole(ctx, FRONT_DESK_ROLES);
+    const CAP = 100;
+    const rows = await ctx.db
+      .query("bills")
+      .withIndex("by_status_createdAt", (q) => q.eq("status", "partial"))
+      .take(CAP + 1);
+    return {
+      count: Math.min(rows.length, CAP),
+      capped: rows.length > CAP,
+    };
   },
 });
 
@@ -212,6 +291,7 @@ export const recordDuePayment = mutation({
     amountPaise: v.number(),
     paymentMode: paymentModeValidator,
     paymentRef: v.optional(v.string()),
+    paymentLegs: v.optional(v.array(paymentLegValidator)),
     idempotencyKey: v.string(),
   },
   handler: async (ctx, args) => {
@@ -227,9 +307,15 @@ export const recordDuePayment = mutation({
       .withIndex("by_idempotencyKey", (q) => q.eq("idempotencyKey", idemKey))
       .unique();
     if (existingPayment !== null) {
+      if (existingPayment.billId !== args.billId) {
+        throw new ConvexError("IDEMPOTENCY_KEY_CONFLICT");
+      }
+      const billNow = await ctx.db.get("bills", existingPayment.billId);
       return {
         paymentId: existingPayment._id,
         billId: existingPayment.billId,
+        remainingDuePaise: billNow?.duePaise ?? 0,
+        status: billNow?.status ?? "paid",
         replayed: true,
       };
     }
@@ -238,6 +324,12 @@ export const recordDuePayment = mutation({
     if (amountPaise <= 0) {
       throw new ConvexError("Due payment amount must be greater than 0.");
     }
+    const { paymentLegs, breakdown: paymentModeBreakdown } =
+      resolvePaymentLegsAndBreakdown(
+        args.paymentMode,
+        amountPaise,
+        args.paymentLegs
+      );
 
     const bill = await ctx.db.get("bills", args.billId);
     if (bill === null) {
@@ -270,6 +362,7 @@ export const recordDuePayment = mutation({
       amountPaise,
       paymentMode: args.paymentMode,
       paymentRef: args.paymentRef?.trim() || undefined,
+      paymentLegs,
       idempotencyKey: idemKey,
       collectedBy: actor._id,
       collectedByName: actor.name,
@@ -306,6 +399,7 @@ export const recordDuePayment = mutation({
       cancelledPaiseDelta: 0,
       paymentMode: args.paymentMode,
       paymentModePaiseDelta: amountPaise,
+      paymentModeBreakdown,
     });
 
     await recordAuditLog(ctx, {
@@ -330,5 +424,130 @@ export const recordDuePayment = mutation({
       status: nextStatus,
       replayed: false,
     };
+  },
+});
+
+/**
+ * Recomputes a single IST day's `dailyCounters` row strictly from its bills and
+ * duePayments (repairs any pre-fix same-day due counter drift).
+ */
+export const recomputeDailyCounter = internalMutation({
+  args: {
+    businessDate: v.string(),
+  },
+  handler: async (ctx, { businessDate }) => {
+    const bills = await ctx.db
+      .query("bills")
+      .withIndex("by_businessDate_createdAt", (q) =>
+        q.eq("businessDate", businessDate)
+      )
+      .take(501);
+    if (bills.length > 500) {
+      throw new ConvexError(
+        `Too many bills on ${businessDate} for single recompute (>500).`
+      );
+    }
+
+    const payments = await ctx.db
+      .query("duePayments")
+      .withIndex("by_businessDate", (q) => q.eq("businessDate", businessDate))
+      .take(501);
+    if (payments.length > 500) {
+      throw new ConvexError(
+        `Too many due payments on ${businessDate} for single recompute (>500).`
+      );
+    }
+
+    let billCount = 0;
+    let cancelledCount = 0;
+    let grossPaise = 0;
+    let discountPaise = 0;
+    let netPaise = 0;
+    let collectedPaise = 0;
+    let oldDuesCollectedPaise = 0;
+    let duePaise = 0;
+    let cancelledPaise = 0;
+    const byPaymentMode = {
+      cash: 0,
+      upi: 0,
+      card: 0,
+      bank: 0,
+      split: 0,
+    };
+
+    for (const bill of bills) {
+      billCount += 1;
+      if (bill.status === "cancelled") {
+        cancelledCount += 1;
+        cancelledPaise += bill.netPaise;
+        continue;
+      }
+      grossPaise += bill.grossPaise;
+      discountPaise += bill.discountPaise;
+      netPaise += bill.netPaise;
+      duePaise += bill.duePaise;
+
+      const billDues = await ctx.db
+        .query("duePayments")
+        .withIndex("by_billId", (q) => q.eq("billId", bill._id))
+        .take(50);
+      const settledTotal = billDues.reduce((s, d) => s + d.amountPaise, 0);
+      const initialPaid = Math.max(0, bill.receivedPaise - settledTotal);
+      collectedPaise += initialPaid;
+      const initBreakdown = breakdownFromPayment(
+        bill.paymentMode,
+        initialPaid,
+        bill.paymentLegs
+      );
+      for (const [mode, val] of Object.entries(initBreakdown)) {
+        if (val !== undefined) byPaymentMode[mode as PaymentMode] += val;
+      }
+    }
+
+    for (const pay of payments) {
+      const parentBill = await ctx.db.get("bills", pay.billId);
+      if (parentBill && parentBill.businessDate === businessDate) {
+        collectedPaise += pay.amountPaise;
+      } else {
+        oldDuesCollectedPaise += pay.amountPaise;
+      }
+      const payBreakdown = breakdownFromPayment(
+        pay.paymentMode,
+        pay.amountPaise,
+        pay.paymentLegs
+      );
+      for (const [mode, val] of Object.entries(payBreakdown)) {
+        if (val !== undefined) byPaymentMode[mode as PaymentMode] += val;
+      }
+    }
+
+    const existing = await ctx.db
+      .query("dailyCounters")
+      .withIndex("by_businessDate", (q) => q.eq("businessDate", businessDate))
+      .unique();
+
+    const now = Date.now();
+    const doc = {
+      businessDate,
+      billCount,
+      cancelledCount,
+      grossPaise,
+      discountPaise,
+      netPaise,
+      collectedPaise,
+      oldDuesCollectedPaise,
+      duePaise,
+      cancelledPaise,
+      byPaymentMode,
+      updatedAt: now,
+    };
+
+    if (existing === null) {
+      await ctx.db.insert("dailyCounters", doc);
+    } else {
+      await ctx.db.patch("dailyCounters", existing._id, doc);
+    }
+
+    return doc;
   },
 });

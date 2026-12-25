@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Trash2, Upload } from "lucide-react";
+import { Loader2, Trash2, Upload } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { extractErrorMessage } from "../App";
+import { useSession } from "../lib/session";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Checkbox } from "../components/ui/checkbox";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { Separator } from "../components/ui/separator";
 import { Skeleton } from "../components/ui/skeleton";
+import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 
@@ -19,8 +19,13 @@ const ALLOWED_LOGO_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/webp",
-  "image/svg+xml",
 ]);
+
+const WORKFLOW_DESCRIPTIONS = {
+  full_hospital: "Separate desks for billing, sample collection, lab entry, and sign-off.",
+  doctor_led_lab: "Compact clinic setup where doctors review and sign reports directly.",
+  opd_only: "Consultations and billing without lab sample tracking.",
+} as const;
 
 export function AdminFacilityTab({
   isOffline,
@@ -29,7 +34,8 @@ export function AdminFacilityTab({
   isOffline: boolean;
   onNotice: (kind: "success" | "error", text: string) => void;
 }) {
-  const facility = useQuery(api.facility.get, {});
+  const { canQuery } = useSession();
+  const facility = useQuery(api.facility.get, canQuery ? {} : "skip");
   const generateLogoUploadUrl = useMutation(api.facility.generateLogoUploadUrl);
   const updateFacility = useMutation(api.facility.update);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -55,6 +61,9 @@ export function AdminFacilityTab({
   >("digital");
   const [preprintedTopMarginMm, setPreprintedTopMarginMm] = useState("38");
   const [pcpndtDeclaration, setPcpndtDeclaration] = useState("");
+  const [workflowMode, setWorkflowMode] = useState<
+    "full_hospital" | "doctor_led_lab" | "opd_only"
+  >("full_hospital");
 
   const [pendingLogoId, setPendingLogoId] = useState<Id<"_storage"> | null>(
     null
@@ -87,6 +96,7 @@ export function AdminFacilityTab({
     setDefaultLetterheadMode(facility.defaultLetterheadMode);
     setPreprintedTopMarginMm(String(facility.preprintedTopMarginMm));
     setPcpndtDeclaration(facility.pcpndtDeclaration ?? "");
+    setWorkflowMode(facility.workflowMode ?? "full_hospital");
     setInitialized(true);
   }, [facility, initialized]);
 
@@ -97,7 +107,7 @@ export function AdminFacilityTab({
     setError(null);
 
     if (!ALLOWED_LOGO_TYPES.has(file.type)) {
-      setError("Upload a PNG, JPG, WebP, or SVG logo image.");
+      setError("Upload a PNG, JPG, or WebP logo image.");
       return;
     }
     if (file.size > MAX_LOGO_BYTES) {
@@ -113,9 +123,7 @@ export function AdminFacilityTab({
         headers: { "Content-Type": file.type },
         body: file,
       });
-      if (!res.ok) {
-        throw new Error("Logo upload failed.");
-      }
+      if (!res.ok) throw new Error("Logo upload failed.");
       const { storageId } = (await res.json()) as {
         storageId: Id<"_storage">;
       };
@@ -134,12 +142,12 @@ export function AdminFacilityTab({
     setError(null);
 
     if (isOffline) {
-      setError("Offline — cannot update branding until connection returns.");
+      setError("Offline — cannot save until connection returns.");
       return;
     }
     const marginNum = Number(preprintedTopMarginMm);
     if (!Number.isFinite(marginNum) || marginNum < 0 || marginNum > 100) {
-      setError("Pre-printed top margin must be between 0 and 100 mm.");
+      setError("Top margin must be between 0 and 100 mm.");
       return;
     }
 
@@ -165,13 +173,14 @@ export function AdminFacilityTab({
         defaultLetterheadMode,
         preprintedTopMarginMm: marginNum,
         pcpndtDeclaration: pcpndtDeclaration || undefined,
+        workflowMode,
       });
       setPendingLogoId(null);
       setPendingLogoPreview(null);
       setRemoveLogo(false);
-      onNotice("success", "Hospital branding and print defaults saved.");
+      onNotice("success", "Branding saved.");
     } catch (err) {
-      setError(extractErrorMessage(err, "Could not save branding settings."));
+      setError(extractErrorMessage(err, "Could not save settings."));
     } finally {
       setSaving(false);
     }
@@ -194,39 +203,66 @@ export function AdminFacilityTab({
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="max-w-3xl space-y-6 pb-8"
+      className="max-w-4xl space-y-8 pb-2"
     >
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold text-foreground">
-          Hospital branding &amp; print defaults
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Used on A4 diagnostic reports and A5 / 80mm / A4 billing receipts.
-          {!facility.isConfigured &&
-            " Currently showing demo placeholder values until saved."}
-        </p>
-      </div>
+      <SettingsSection
+        title="Clinic setup"
+        description="Choose how your clinic organizes front desk and lab flow."
+      >
+        <div className="space-y-2">
+          <div className="opd-no-scrollbar max-w-full overflow-x-auto">
+            <ToggleGroup
+              type="single"
+              aria-label="Clinic workflow"
+              value={workflowMode}
+              onValueChange={(next) => {
+                if (next)
+                  setWorkflowMode(
+                    next as "full_hospital" | "doctor_led_lab" | "opd_only"
+                  );
+              }}
+              disabled={saving || isOffline}
+            >
+              <ToggleGroupItem value="full_hospital">Full hospital</ToggleGroupItem>
+              <ToggleGroupItem value="doctor_led_lab">Doctor-led lab</ToggleGroupItem>
+              <ToggleGroupItem value="opd_only">OPD only</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {WORKFLOW_DESCRIPTIONS[workflowMode]}
+          </p>
+        </div>
+      </SettingsSection>
 
-      {/* Letterhead Identity */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-ledger">
+      <SettingsSection
+        title="Clinic identity"
+        description="Printed on A4 reports and billing receipts."
+      >
+        <div className="flex flex-wrap items-center gap-4 rounded-xl bg-ledger p-4">
+          <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-card shadow-glass-xs">
             {logoSrc ? (
               <img
                 src={logoSrc}
-                alt="Hospital logo preview"
-                className="max-h-14 max-w-14 object-contain"
+                alt="Hospital logo"
+                className="max-h-12 max-w-12 object-contain"
               />
             ) : (
-              <span className="text-xs text-muted-foreground">No logo</span>
+              <span className="text-xs text-muted-foreground">Logo</span>
             )}
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="truncate text-sm font-semibold text-foreground">
+              {hospitalName || "Clinic name"}
+            </div>
+            <div className="truncate text-xs text-muted-foreground">
+              {[cityStatePin, phone].filter(Boolean).join(" · ") || "City · Phone"}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
             <Input
               ref={fileInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              accept="image/png,image/jpeg,image/webp"
               onChange={(e) => void handleLogoPicked(e)}
               className="hidden"
               aria-label="Upload hospital logo"
@@ -238,14 +274,15 @@ export function AdminFacilityTab({
               disabled={uploadingLogo || saving || isOffline}
               onClick={() => fileInputRef.current?.click()}
             >
-              <Upload className="size-3.5" strokeWidth={1.6} />
-              {uploadingLogo ? "Uploading..." : "Upload logo"}
+              <Upload className="size-3.5" />
+              {uploadingLogo ? "Uploading..." : "Upload"}
             </Button>
             {logoSrc && (
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
+                aria-label="Remove logo"
                 disabled={saving || isOffline}
                 onClick={() => {
                   setPendingLogoId(null);
@@ -253,13 +290,9 @@ export function AdminFacilityTab({
                   setRemoveLogo(true);
                 }}
               >
-                <Trash2 className="size-3.5" strokeWidth={1.6} />
-                Remove
+                <Trash2 className="size-3.5" />
               </Button>
             )}
-            <span className="text-xs text-muted-foreground">
-              PNG, JPG, WebP, or SVG · max 2 MB
-            </span>
           </div>
         </div>
 
@@ -274,7 +307,7 @@ export function AdminFacilityTab({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="fac-tagline">Subtitle / tagline</Label>
+            <Label htmlFor="fac-tagline">Tagline</Label>
             <Input
               id="fac-tagline"
               value={tagline}
@@ -283,11 +316,8 @@ export function AdminFacilityTab({
               disabled={saving || isOffline}
             />
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="fac-address">Address lines (one per line)</Label>
+            <Label htmlFor="fac-address">Address</Label>
             <Textarea
               id="fac-address"
               rows={2}
@@ -305,9 +335,6 @@ export function AdminFacilityTab({
               disabled={saving || isOffline}
             />
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="fac-phone">Phone</Label>
             <Input
@@ -337,9 +364,6 @@ export function AdminFacilityTab({
               disabled={saving || isOffline}
             />
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="fac-reg">Registration No</Label>
             <Input
@@ -350,7 +374,7 @@ export function AdminFacilityTab({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="fac-gst">GSTIN (optional)</Label>
+            <Label htmlFor="fac-gst">GSTIN</Label>
             <Input
               id="fac-gst"
               value={gstin}
@@ -359,7 +383,7 @@ export function AdminFacilityTab({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="fac-acc">Accreditation line (optional)</Label>
+            <Label htmlFor="fac-acc">Accreditation</Label>
             <Input
               id="fac-acc"
               value={accreditationLine}
@@ -369,19 +393,15 @@ export function AdminFacilityTab({
             />
           </div>
         </div>
-      </section>
+      </SettingsSection>
 
-      <Separator />
-
-      {/* Paper & Print Defaults */}
-      <section className="space-y-4">
-        <h3 className="text-sm font-semibold text-foreground">
-          Print defaults
-        </h3>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <SettingsSection
+        title="Print defaults"
+        description="Paper size and letterhead spacing used when printing."
+      >
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label>Default receipt paper</Label>
+            <Label>Receipt paper</Label>
             <ToggleGroup
               type="single"
               size="sm"
@@ -407,7 +427,7 @@ export function AdminFacilityTab({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Default report letterhead</Label>
+            <Label>Report letterhead</Label>
             <ToggleGroup
               type="single"
               size="sm"
@@ -428,8 +448,10 @@ export function AdminFacilityTab({
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
+        </div>
 
-          <div className="space-y-1.5">
+        {defaultLetterheadMode === "preprinted" && (
+          <div className="max-w-xs space-y-1.5">
             <Label htmlFor="fac-top-mm">Pre-printed top margin (mm)</Label>
             <Input
               id="fac-top-mm"
@@ -442,24 +464,27 @@ export function AdminFacilityTab({
               disabled={saving || isOffline}
             />
           </div>
-        </div>
+        )}
 
-        <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground">
-          <Checkbox
+        <div className="flex items-center gap-3 pt-1">
+          <Switch
+            id="fac-show-approver"
             checked={showApprover}
-            onCheckedChange={(checked) => setShowApprover(checked === true)}
+            onCheckedChange={setShowApprover}
             disabled={saving || isOffline}
           />
-          Show discount approver name on patient receipt copies
-        </label>
-      </section>
+          <Label htmlFor="fac-show-approver" className="cursor-pointer font-normal">
+            Show discount approver on patient copy
+          </Label>
+        </div>
+      </SettingsSection>
 
-      <Separator />
-
-      {/* Disclaimers */}
-      <section className="space-y-4">
+      <SettingsSection
+        title="Footer notes"
+        description="Legal notes and disclaimers printed at the bottom."
+      >
         <div className="space-y-1.5">
-          <Label htmlFor="fac-rep-footer">Report footer disclaimer</Label>
+          <Label htmlFor="fac-rep-footer">Report disclaimer</Label>
           <Textarea
             id="fac-rep-footer"
             rows={2}
@@ -468,9 +493,8 @@ export function AdminFacilityTab({
             disabled={saving || isOffline}
           />
         </div>
-
         <div className="space-y-1.5">
-          <Label htmlFor="fac-rec-footer">Receipt footer note</Label>
+          <Label htmlFor="fac-rec-footer">Receipt note</Label>
           <Textarea
             id="fac-rec-footer"
             rows={2}
@@ -479,21 +503,18 @@ export function AdminFacilityTab({
             disabled={saving || isOffline}
           />
         </div>
-
         <div className="space-y-1.5">
-          <Label htmlFor="fac-pcpndt">
-            Ultrasound / PCPNDT declaration (optional)
-          </Label>
+          <Label htmlFor="fac-pcpndt">Ultrasound / PCPNDT declaration</Label>
           <Textarea
             id="fac-pcpndt"
             rows={2}
             value={pcpndtDeclaration}
             onChange={(e) => setPcpndtDeclaration(e.target.value)}
-            placeholder="Printed at the bottom of radiology reports if filled."
+            placeholder="Shown on radiology reports when filled."
             disabled={saving || isOffline}
           />
         </div>
-      </section>
+      </SettingsSection>
 
       {error && (
         <Alert variant="destructive">
@@ -501,11 +522,32 @@ export function AdminFacilityTab({
         </Alert>
       )}
 
-      <div className="flex justify-end">
+      <div className="opd-glass-dock sticky bottom-3 z-10 flex items-center justify-end gap-3 rounded-2xl border border-glass-border px-4 py-3">
         <Button type="submit" disabled={saving || uploadingLogo || isOffline}>
-          {saving ? "Saving..." : "Save branding"}
+          {saving && <Loader2 className="size-4 animate-spin" />}
+          {saving ? "Saving..." : "Save changes"}
         </Button>
       </div>
     </form>
+  );
+}
+
+function SettingsSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="grid grid-cols-1 gap-4 border-t border-border/60 pt-6 first:border-t-0 first:pt-0 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
+      <div className="space-y-1">
+        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+        <p className="text-xs leading-5 text-muted-foreground">{description}</p>
+      </div>
+      <div className="space-y-4">{children}</div>
+    </section>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { ArrowLeft, Loader2, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
@@ -10,8 +11,12 @@ import {
   type PatientGenderValue,
 } from "../../../convex/lib/constants";
 import { extractErrorMessage } from "../../App";
+import { useSession } from "../../lib/session";
+import { DatePickerPopover } from "../DatePickerPopover";
+import { PageHeader } from "../PageHeader";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { Card, CardContent } from "../ui/card";
 import {
   Collapsible,
   CollapsibleContent,
@@ -26,26 +31,33 @@ import { displayFullName } from "./types";
 export function PatientFormView({
   mode,
   initialPatient,
+  initialNameHint = "",
   initialMobileHint,
   idempotencyKey,
   isOffline,
+  inDialog = false,
   onCancel,
   onOpenExisting,
   onSaved,
 }: {
   mode: "register" | "edit";
   initialPatient: Doc<"patients"> | null;
+  initialNameHint?: string;
   initialMobileHint: string;
   idempotencyKey: string;
   isOffline: boolean;
+  inDialog?: boolean;
   onCancel: () => void;
   onOpenExisting: (id: Id<"patients">) => void;
   onSaved: (id: Id<"patients">, message: string) => void;
 }) {
+  const { canQuery } = useSession();
   const createPatient = useMutation(api.patients.create);
   const updatePatient = useMutation(api.patients.update);
 
-  const [fullName, setFullName] = useState(initialPatient?.fullName ?? "");
+  const [fullName, setFullName] = useState(
+    initialPatient?.fullName ?? initialNameHint
+  );
   const [mobile, setMobile] = useState(
     initialPatient?.mobile ?? initialMobileHint
   );
@@ -57,7 +69,20 @@ export function PatientFormView({
     initialPatient ? formatPatientAgeLabel(initialPatient) : ""
   );
 
-  const [moreOpen, setMoreOpen] = useState(false);
+  const hasExtraDetails =
+    mode === "edit" &&
+    Boolean(
+      initialPatient?.title ||
+        initialPatient?.secondMobile ||
+        initialPatient?.dob ||
+        initialPatient?.doctor ||
+        (initialPatient?.referredBy && initialPatient.referredBy !== "SELF") ||
+        initialPatient?.address ||
+        initialPatient?.cityDistrict ||
+        initialPatient?.pinCode ||
+        initialPatient?.nextOfKin
+    );
+  const [moreOpen, setMoreOpen] = useState(hasExtraDetails);
   const [title, setTitle] = useState(initialPatient?.title ?? "");
   const [secondMobile, setSecondMobile] = useState(
     initialPatient?.secondMobile ?? ""
@@ -93,7 +118,7 @@ export function PatientFormView({
   const normalizedMobile = normalizeIndianMobile(mobile);
   const sharedFamily = useQuery(
     api.patients.findByMobile,
-    mode === "register" && /^\d{10}$/.test(normalizedMobile)
+    canQuery && mode === "register" && /^\d{10}$/.test(normalizedMobile)
       ? { mobile: normalizedMobile }
       : "skip"
   );
@@ -120,12 +145,20 @@ export function PatientFormView({
     }
     const parsedAge = parseCompactAge(ageInput);
     if (parsedAge === null) {
-      setError("Enter a valid age (e.g. 34, 34Y, 6M, or 12D).");
+      setError("Enter a valid age (e.g. 34, 0D, 18M, or 1Y 6M).");
       return;
     }
 
-    const monthsOverride = ageMonths.trim() ? Number(ageMonths) : undefined;
-    const daysOverride = ageDays.trim() ? Number(ageDays) : undefined;
+    // Only keep explicit month/day overrides if the user edited the compact age in the same format
+    // matching the initial patient's age label; otherwise trust the freshly parsed compact age.
+    const unchangedCompact =
+      initialPatient !== null &&
+      ageInput.trim().toUpperCase() ===
+        formatPatientAgeLabel(initialPatient).toUpperCase();
+    const monthsOverride =
+      unchangedCompact && ageMonths.trim() ? Number(ageMonths) : undefined;
+    const daysOverride =
+      unchangedCompact && ageDays.trim() ? Number(ageDays) : undefined;
 
     const payload = {
       title: title.trim() || undefined,
@@ -171,29 +204,16 @@ export function PatientFormView({
     }
   }
 
-  return (
-    <div className="mx-auto max-w-xl px-6 py-8">
-      <div className="mb-5 flex items-center justify-between border-b border-border pb-3">
-        <h1 className="text-xl font-semibold text-foreground">
-          {mode === "register" ? "New patient" : "Edit patient"}
-        </h1>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onCancel}
-          disabled={submitting}
-        >
-          Back
-        </Button>
-      </div>
-
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+  const formBody = (
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="space-y-1.5">
-          <Label htmlFor="pt-name">Name</Label>
+          <Label htmlFor="pt-name">
+            Name <span className="text-destructive-text">*</span>
+          </Label>
           <Input
             id="pt-name"
             type="text"
-            autoFocus
+            autoFocus={!initialNameHint}
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Full name"
@@ -202,10 +222,13 @@ export function PatientFormView({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="pt-mobile">Mobile</Label>
+          <Label htmlFor="pt-mobile">
+            Mobile <span className="text-destructive-text">*</span>
+          </Label>
           <Input
             id="pt-mobile"
             type="tel"
+            autoFocus={Boolean(initialNameHint) && !initialMobileHint}
             value={mobile}
             onChange={(e) => setMobile(e.target.value)}
             placeholder="10-digit mobile"
@@ -247,7 +270,9 @@ export function PatientFormView({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label>Gender</Label>
+            <Label>
+              Gender <span className="text-destructive-text">*</span>
+            </Label>
             <ToggleGroup
               type="single"
               aria-label="Gender"
@@ -271,7 +296,9 @@ export function PatientFormView({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="pt-age">Age</Label>
+            <Label htmlFor="pt-age">
+              Age <span className="text-destructive-text">*</span>
+            </Label>
             <Input
               id="pt-age"
               type="text"
@@ -293,7 +320,7 @@ export function PatientFormView({
             </Button>
           </CollapsibleTrigger>
 
-          <CollapsibleContent className="grid grid-cols-2 gap-4 pt-4">
+          <CollapsibleContent className="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="pt-title">Title</Label>
               <Input
@@ -318,15 +345,28 @@ export function PatientFormView({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="pt-dob">DOB</Label>
-              <Input
-                id="pt-dob"
-                type="date"
-                value={dob}
-                onChange={(e) => setDob(e.target.value)}
-                className="tabular-nums"
-                disabled={submitting || isOffline}
-              />
+              <Label>DOB</Label>
+              <div className="flex items-center gap-1.5">
+                <DatePickerPopover
+                  value={dob}
+                  onChange={setDob}
+                  disabled={submitting || isOffline}
+                  ariaLabel="Date of birth"
+                  className="h-9 flex-1"
+                />
+                {dob && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setDob("")}
+                    aria-label="Clear date of birth"
+                    disabled={submitting || isOffline}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -378,7 +418,7 @@ export function PatientFormView({
               />
             </div>
 
-            <div className="col-span-2 space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="pt-doctor">Doctor</Label>
               <Input
                 id="pt-doctor"
@@ -388,7 +428,7 @@ export function PatientFormView({
               />
             </div>
 
-            <div className="col-span-2 space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="pt-address">Address</Label>
               <Input
                 id="pt-address"
@@ -440,7 +480,7 @@ export function PatientFormView({
               />
             </div>
 
-            <div className="col-span-2 space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="pt-kin">Next of kin</Label>
               <Input
                 id="pt-kin"
@@ -468,6 +508,7 @@ export function PatientFormView({
             Cancel
           </Button>
           <Button type="submit" disabled={submitting || isOffline}>
+            {submitting && <Loader2 className="size-4 animate-spin" />}
             {submitting
               ? mode === "register"
                 ? "Registering..."
@@ -477,7 +518,33 @@ export function PatientFormView({
                 : "Save patient"}
           </Button>
         </div>
-      </form>
+    </form>
+  );
+
+  if (inDialog) {
+    return <div className="px-6 py-5">{formBody}</div>;
+  }
+
+  return (
+    <div className="mx-auto max-w-xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+      <PageHeader
+        title={mode === "register" ? "New patient" : "Edit patient"}
+        actions={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onCancel}
+            disabled={submitting}
+          >
+            <ArrowLeft className="size-3.5" />
+            Back
+          </Button>
+        }
+      />
+
+      <Card>
+        <CardContent className="p-5 sm:p-6">{formBody}</CardContent>
+      </Card>
     </div>
   );
 }

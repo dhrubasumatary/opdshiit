@@ -283,6 +283,37 @@ describe("Step 1 auth, seeding, and role checks", () => {
     );
     expect(backfilled?.qualification).toBe("MD Pathology");
     expect(backfilled?.registrationNo).toBe("AMC-2019-04821");
+
+    // Admin can update display name and cleanupLegacyUserNames strips legacy "(Role)" suffixes.
+    await admin.mutation(api.users.updateStaffName, {
+      userId: newUserId,
+      name: "Kiran Gogoi (Senior)",
+    });
+    const renamed = await t.run(async (ctx) => ctx.db.get("users", newUserId));
+    expect(renamed?.name).toBe("Kiran Gogoi (Senior)");
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", newUserId, { name: "Kiran Gogoi (Lab)" });
+    });
+    const cleaned = await t.mutation(
+      internal.seed.cleanupLegacyUserNames,
+      {}
+    );
+    expect(cleaned.updated).toBeGreaterThanOrEqual(1);
+    const afterClean = await t.run(async (ctx) =>
+      ctx.db.get("users", newUserId)
+    );
+    expect(afterClean?.name).toBe("Kiran Gogoi");
+
+    // Audit log search narrows results by actor/action/summary.
+    const searched = await admin.query(api.users.listAccountAuditLogs, {
+      search: "user.name_updated",
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(searched.page.length).toBeGreaterThanOrEqual(1);
+    expect(
+      searched.page.every((entry) => entry.action === "user.name_updated")
+    ).toBe(true);
   });
 
   test("deactivation blocks active sessions immediately and prevents sign-in", async () => {
@@ -388,5 +419,43 @@ describe("Step 1 auth, seeding, and role checks", () => {
     expect(logs.page.some((log) => log.action === "user.password_reset")).toBe(
       true
     );
+  });
+
+  test("getSetupStatus is admin-only and tracks real setup completeness", async () => {
+    const t = createTestConvex();
+    await t.mutation(internal.seed.seedInitialUsers, {
+      password: TEST_SEED_PASSWORD,
+    });
+
+    const admin = await seedAndSignIn(t, "admin");
+    const reception = await seedAndSignIn(t, "reception");
+    const lab = await seedAndSignIn(t, "lab");
+    const doctor = await seedAndSignIn(t, "doctor");
+
+    for (const actor of [reception, lab, doctor]) {
+      await expect(actor.query(api.users.getSetupStatus, {})).rejects.toThrow(
+        /FORBIDDEN/
+      );
+    }
+
+    // Initially: multiple staff & seeded doctor creds exist; no services or facility configured yet.
+    const initial = await admin.query(api.users.getSetupStatus, {});
+    expect(initial.hasMultipleStaff).toBe(true);
+    expect(initial.hasDoctorWithCreds).toBe(true);
+    expect(initial.hasActiveService).toBe(false);
+    expect(initial.hasConfiguredFacility).toBe(false);
+    expect(initial.firstDoctorMissingCredsId).toBeNull();
+
+    // Missing doctor credentials surfaces the doctor's ID for the Setup popover.
+    const doctorDoc = await doctor.query(api.users.me, {});
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", doctorDoc!._id, {
+        qualification: undefined,
+        registrationNo: undefined,
+      });
+    });
+    const missingCreds = await admin.query(api.users.getSetupStatus, {});
+    expect(missingCreds.hasDoctorWithCreds).toBe(false);
+    expect(missingCreds.firstDoctorMissingCredsId).toBe(doctorDoc!._id);
   });
 });

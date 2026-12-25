@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as bills from "../bills.js";
 import type * as collection from "../collection.js";
@@ -20,6 +21,7 @@ import type * as lib_counters from "../lib/counters.js";
 import type * as lib_dates from "../lib/dates.js";
 import type * as lib_html from "../lib/html.js";
 import type * as lib_money from "../lib/money.js";
+import type * as lib_payments from "../lib/payments.js";
 import type * as lib_sequences from "../lib/sequences.js";
 import type * as orders from "../orders.js";
 import type * as packages from "../packages.js";
@@ -37,6 +39,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  attachments: typeof attachments;
   auth: typeof auth;
   bills: typeof bills;
   collection: typeof collection;
@@ -49,6 +52,7 @@ declare const fullApi: ApiFromModules<{
   "lib/dates": typeof lib_dates;
   "lib/html": typeof lib_html;
   "lib/money": typeof lib_money;
+  "lib/payments": typeof lib_payments;
   "lib/sequences": typeof lib_sequences;
   orders: typeof orders;
   packages: typeof packages;

@@ -18,7 +18,7 @@ function TooltipContent({
         data-slot="tooltip-content"
         sideOffset={sideOffset}
         className={cn(
-          "z-50 overflow-hidden rounded-md bg-foreground px-2.5 py-1.5 text-xs font-medium text-background shadow-lg",
+          "opd-glass-tooltip z-50 overflow-hidden rounded-md px-2.5 py-1.5 text-xs font-medium text-primary-foreground",
           className
         )}
         {...props}

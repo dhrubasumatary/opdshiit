@@ -36,12 +36,16 @@ Other items deferred pending confirmation: numeric reference ranges, PCPNDT Form
 
    This creates `.env.local` with `VITE_CONVEX_URL` and stores local deployment state under `.convex/` (both git-ignored).
 
-3. Seed the initial fake users (`admin`, `reception`, `lab`, `doctor`). Pass a password (minimum 8 characters, not a common password) via CLI argument or env var — passwords are never hardcoded:
+3. Seed the fake demo staff (`admin`, `reception`, `lab`, `doctor`), catalog, templates, branding, and optional sample day. Pass a password (minimum 8 characters, not a common password) via CLI argument or env var — passwords are never hardcoded:
 
    **Option A — CLI argument:**
 
    ```bash
    npx convex run seed:seedInitialUsers '{"password":"<your-dev-password>"}'
+   npx convex run seed:seedCatalog '{}'
+   npx convex run seed:seedTemplates '{}'
+   npx convex run seed:seedFacilitySettings '{}'
+   npx convex run seed:seedDemoDay '{}'
    ```
 
    *(In PowerShell, escape inner quotes: `npx.cmd convex run seed:seedInitialUsers '{\"password\":\"<your-dev-password>\"}'`.)*
@@ -51,9 +55,13 @@ Other items deferred pending confirmation: numeric reference ranges, PCPNDT Form
    ```bash
    npx convex env set SEED_USER_PASSWORD "<your-dev-password>"
    npx convex run seed:seedInitialUsers '{}'
+   npx convex run seed:seedCatalog '{}'
+   npx convex run seed:seedTemplates '{}'
+   npx convex run seed:seedFacilitySettings '{}'
+   npx convex run seed:seedDemoDay '{}'
    ```
 
-   The seed script is idempotent: re-running skips existing usernames.
+   All seed mutations are idempotent: re-running skips existing records. `seedDemoDay` defaults to today's IST date (pass `'{"businessDate":"YYYY-MM-DD"}'` to seed another date).
 
 4. Start the frontend dev server in a second terminal:
 

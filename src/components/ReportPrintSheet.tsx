@@ -4,10 +4,15 @@ import { useQuery } from "convex/react";
 import { Printer } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { DEPARTMENT_LABELS, formatGenderShort } from "../../convex/lib/constants";
+import {
+  DEPARTMENT_LABELS,
+  formatGenderShort,
+  stripRoleSuffix,
+} from "../../convex/lib/constants";
 import { applyAbnormalHighlightsToHtml } from "../lib/abnormalHighlight";
 import { formatIstDateTime } from "../lib/format";
 import { sanitizeReportHtml } from "../lib/sanitizeHtml";
+import { useSession } from "../lib/session";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -30,39 +35,58 @@ export function ReportPrintSheet({
   order,
   version,
   originalSignedAt,
+  signedPacketOverride,
   open,
   onOpenChange,
 }: {
   order: Doc<"orders">;
   version: Doc<"reportVersions">;
   originalSignedAt?: number;
+  signedPacketOverride?: PacketItem[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const facility = useQuery(api.facility.get, open ? {} : "skip");
-  const packetRows = useQuery(
+  const { canQuery } = useSession();
+  const facility = useQuery(api.facility.get, open && canQuery ? {} : "skip");
+  const queriedPacketRows = useQuery(
     api.reports.getLabPacket,
-    open ? { labNo: order.labNo } : "skip"
+    open && canQuery && !signedPacketOverride
+      ? { labNo: order.labNo }
+      : "skip"
   );
+  const packetRows = signedPacketOverride
+    ? signedPacketOverride.map((item) => ({
+        order: item.order,
+        latestVersion: item.version,
+        originalSignedAt: item.originalSignedAt,
+      }))
+    : queriedPacketRows;
 
   const [letterheadMode, setLetterheadMode] = useState<"digital" | "preprinted">(
     "digital"
   );
   const [topMarginMm, setTopMarginMm] = useState(38);
-  const [packetScope, setPacketScope] = useState<"single" | "lab">("single");
+  const [packetScope, setPacketScope] = useState<"single" | "lab">(
+    signedPacketOverride && signedPacketOverride.length > 1 ? "lab" : "single"
+  );
   const [defaultsApplied, setDefaultsApplied] = useState(false);
 
   useEffect(() => {
     if (open && facility && !defaultsApplied) {
       setLetterheadMode(facility.defaultLetterheadMode);
       setTopMarginMm(facility.preprintedTopMarginMm);
+      if (signedPacketOverride && signedPacketOverride.length > 1) {
+        setPacketScope("lab");
+      }
       setDefaultsApplied(true);
     }
     if (!open && defaultsApplied) {
       setDefaultsApplied(false);
-      setPacketScope("single");
+      setPacketScope(
+        signedPacketOverride && signedPacketOverride.length > 1 ? "lab" : "single"
+      );
     }
-  }, [open, facility, defaultsApplied]);
+  }, [open, facility, defaultsApplied, signedPacketOverride]);
 
   const activeItems: PacketItem[] =
     packetScope === "lab" && packetRows && packetRows.length > 0
@@ -76,15 +100,28 @@ export function ReportPrintSheet({
       : [{ order, version, originalSignedAt }];
 
   const hasMultipleInLab = (packetRows?.length ?? 0) > 1;
+  const readyPacketCount = packetRows?.length ?? 0;
   const hasDraft = activeItems.some((item) => item.version.status === "draft");
-  const hasRadiology = activeItems.some(
-    (item) => item.order.department === "radiology"
+  const hasUltrasound = activeItems.some(
+    (item) =>
+      item.order.department === "radiology" &&
+      (item.order.serviceCode.toUpperCase().startsWith("USG") ||
+        (item.order.sampleType?.toLowerCase().includes("ultrasound") ?? false) ||
+        item.order.serviceName.toLowerCase().includes("usg") ||
+        item.order.serviceName.toLowerCase().includes("ultrasound"))
   );
   const primaryOrder = activeItems[0].order;
+  const combinedSampleTypes = Array.from(
+    new Set(
+      activeItems
+        .map((item) => item.order.sampleType?.trim())
+        .filter((s): s is string => Boolean(s))
+    )
+  ).join(", ");
 
   const letterheadBlock =
     facility && letterheadMode === "digital" ? (
-      <div className="mb-3 flex items-start justify-between gap-4 border-b-2 border-foreground pb-2.5">
+      <div className="mb-2.5 flex items-start justify-between gap-4 border-b-2 border-foreground pb-2.5">
         <div className="flex items-start gap-3">
           {facility.logoUrl && (
             <img
@@ -205,7 +242,7 @@ export function ReportPrintSheet({
                   <MetaRow label="Bill No" value={primaryOrder.billNo} />
                   <MetaRow
                     label="Sample"
-                    value={primaryOrder.sampleType ?? "—"}
+                    value={combinedSampleTypes || "—"}
                   />
                   <MetaRow
                     label="Registered"
@@ -239,16 +276,17 @@ export function ReportPrintSheet({
                           : undefined
                     }
                   >
-                    <div className="mb-2 flex items-baseline justify-between border-b border-foreground pb-1">
+                    <div className="mb-2 flex items-baseline justify-between gap-3 border-b border-foreground pb-1">
                       <div>
                         <span className="text-xs font-bold tracking-wider uppercase text-foreground">
                           {DEPARTMENT_LABELS[item.order.department]}
                         </span>
-                        <span className="ml-2 text-sm font-semibold text-foreground">
-                          — {item.order.serviceName}
+                        <span className="text-sm font-semibold text-foreground">
+                          {" — "}
+                          {item.order.serviceName}
                         </span>
                       </div>
-                      <span className="text-xs text-secondary-foreground tabular-nums">
+                      <span className="shrink-0 whitespace-nowrap text-right text-xs text-secondary-foreground tabular-nums">
                         {item.order.sampleCollectedAt
                           ? `Collected: ${formatIstDateTime(item.order.sampleCollectedAt)} · `
                           : ""}
@@ -299,14 +337,20 @@ export function ReportPrintSheet({
                     {activeItems.length > 1 && (
                       <div className="opd-print-avoid-break mt-4 flex items-end justify-between text-xs">
                         <div className="text-secondary-foreground">
-                          <div>Entered by: {item.version.enteredByName}</div>
+                          <div>
+                            Entered by:{" "}
+                            {stripRoleSuffix(item.version.enteredByName)}
+                          </div>
                         </div>
-                        <div className="text-right">
+                        <div className="min-w-44 text-right">
                           {item.version.status === "signed_off" ? (
                             <>
                               <div className="opd-doc-sig-space" />
+                              <div className="mb-0.5 ml-auto w-36 border-t border-foreground" />
                               <div className="font-semibold text-foreground">
-                                {item.version.signedOffByName}
+                                {item.version.signedOffByName
+                                  ? stripRoleSuffix(item.version.signedOffByName)
+                                  : "Doctor"}
                               </div>
                               {item.version.signedOffQualification && (
                                 <div className="text-secondary-foreground">
@@ -316,6 +360,12 @@ export function ReportPrintSheet({
                               {item.version.signedOffRegistrationNo && (
                                 <div className="text-secondary-foreground">
                                   Reg No: {item.version.signedOffRegistrationNo}
+                                </div>
+                              )}
+                              {item.version.signedOffAt && (
+                                <div className="text-muted-foreground tabular-nums">
+                                  Electronically verified ·{" "}
+                                  {formatIstDateTime(item.version.signedOffAt)}
                                 </div>
                               )}
                             </>
@@ -343,12 +393,15 @@ export function ReportPrintSheet({
                       <div>
                         Entered / Checked by:{" "}
                         <span className="font-medium text-foreground">
-                          {activeItems[0].version.enteredByName}
+                          {stripRoleSuffix(activeItems[0].version.enteredByName)}
                         </span>
                       </div>
                       {activeItems[0].order.sampleCollectedByName && (
                         <div>
-                          Sample by: {activeItems[0].order.sampleCollectedByName}
+                          Sample by:{" "}
+                          {stripRoleSuffix(
+                            activeItems[0].order.sampleCollectedByName
+                          )}
                         </div>
                       )}
                     </div>
@@ -357,8 +410,13 @@ export function ReportPrintSheet({
                       {activeItems[0].version.status === "signed_off" ? (
                         <>
                           <div className="opd-doc-sig-space" />
+                          <div className="mb-1 ml-auto w-44 border-t border-foreground" />
                           <div className="text-sm font-bold text-foreground">
-                            {activeItems[0].version.signedOffByName}
+                            {activeItems[0].version.signedOffByName
+                              ? stripRoleSuffix(
+                                  activeItems[0].version.signedOffByName
+                                )
+                              : "Doctor"}
                           </div>
                           {activeItems[0].version.signedOffQualification && (
                             <div className="text-secondary-foreground">
@@ -373,7 +431,7 @@ export function ReportPrintSheet({
                           )}
                           {activeItems[0].version.signedOffAt && (
                             <div className="text-muted-foreground tabular-nums">
-                              Signed:{" "}
+                              Electronically verified ·{" "}
                               {formatIstDateTime(
                                 activeItems[0].version.signedOffAt
                               )}
@@ -389,8 +447,8 @@ export function ReportPrintSheet({
                   </div>
                 )}
 
-                {hasRadiology && facility?.pcpndtDeclaration && (
-                  <div className="mt-3 border border-border px-2.5 py-1.5 text-xs text-secondary-foreground">
+                {hasUltrasound && facility?.pcpndtDeclaration && (
+                  <div className="mt-3 border border-foreground px-2.5 py-1.5 text-xs font-medium text-foreground">
                     {facility.pcpndtDeclaration}
                   </div>
                 )}
@@ -422,8 +480,7 @@ export function ReportPrintSheet({
             <div className="flex flex-col gap-0.5">
               <DialogTitle>Report preview (A4)</DialogTitle>
               <DialogDescription>
-                {order.labNo} · v{version.versionNumber} · Uncheck browser
-                headers/footers if URL or date appear when printing
+                {order.labNo} · v{version.versionNumber} · IST timestamps
               </DialogDescription>
             </div>
 
@@ -440,7 +497,7 @@ export function ReportPrintSheet({
                 >
                   <ToggleGroupItem value="single">This test</ToggleGroupItem>
                   <ToggleGroupItem value="lab">
-                    Full Lab No ({packetRows?.length})
+                    All tests ({readyPacketCount})
                   </ToggleGroupItem>
                 </ToggleGroup>
               )}
@@ -475,24 +532,24 @@ export function ReportPrintSheet({
                         )
                       )
                     }
-                    className="h-8 w-16 px-2 text-right text-xs tabular-nums"
+                    className="w-16 px-2 text-right text-xs tabular-nums"
                   />
                 </label>
               )}
 
               <Button
                 size="sm"
-                disabled={facility === undefined}
+                disabled={facility === undefined || packetRows === undefined}
                 onClick={() => window.print()}
               >
-                <Printer className="size-3.5" strokeWidth={1.6} />
+                <Printer className="size-3.5" />
                 Print A4
               </Button>
             </div>
           </DialogHeader>
 
-          <DialogBody className="bg-stage p-6">
-            <div className="opd-doc-report opd-paper-shadow border border-paper-border">
+          <DialogBody className="opd-stage-desk p-3 sm:p-6">
+            <div className="opd-doc-report opd-paper-shadow overflow-x-auto border border-paper-border">
               {sheetBody}
             </div>
           </DialogBody>

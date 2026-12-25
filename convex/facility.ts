@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { recordAuditLog } from "./lib/audit";
 import { requireRole } from "./lib/auth";
+import { workflowModeValidator, type WorkflowMode } from "./schema";
 
 const ALL_STAFF_ROLES = ["admin", "reception", "lab", "doctor"] as const;
 
@@ -26,6 +27,11 @@ export const DEFAULT_FACILITY_SETTINGS = {
   defaultLetterheadMode: "digital" as "digital" | "preprinted",
   preprintedTopMarginMm: 38,
   pcpndtDeclaration: undefined as string | undefined,
+  workflowMode: "full_hospital" as WorkflowMode,
+  upiVpa: undefined as string | undefined,
+  upiPayeeName: undefined as string | undefined,
+  upiMerchantMode: false,
+  upiMc: undefined as string | undefined,
 };
 
 /**
@@ -57,6 +63,7 @@ export const get = query({
 
     return {
       ...doc,
+      workflowMode: doc.workflowMode ?? ("full_hospital" as WorkflowMode),
       logoUrl,
       isConfigured: true,
     };
@@ -70,6 +77,16 @@ export const generateLogoUploadUrl = mutation({
     return await ctx.storage.generateUploadUrl();
   },
 });
+
+const ALLOWED_LOGO_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+
+const UPI_VPA_RE = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9]{2,64}$/;
+const UPI_MC_RE = /^\d{4}$/;
 
 export const update = mutation({
   args: {
@@ -99,6 +116,11 @@ export const update = mutation({
     ),
     preprintedTopMarginMm: v.number(),
     pcpndtDeclaration: v.optional(v.string()),
+    workflowMode: v.optional(workflowModeValidator),
+    upiVpa: v.optional(v.string()),
+    upiPayeeName: v.optional(v.string()),
+    upiMerchantMode: v.optional(v.boolean()),
+    upiMc: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const actor = await requireRole(ctx, ["admin"]);
@@ -137,6 +159,36 @@ export const update = mutation({
     if (args.removeLogo) {
       nextLogoId = undefined;
     } else if (args.logoStorageId !== undefined) {
+      if (args.logoStorageId !== existing?.logoStorageId) {
+        const [storageMeta, usedAsAttachment] = await Promise.all([
+          ctx.db.system.get("_storage", args.logoStorageId),
+          ctx.db
+            .query("caseAttachments")
+            .withIndex("by_storageId", (q) =>
+              q.eq("storageId", args.logoStorageId!)
+            )
+            .first(),
+        ]);
+        if (storageMeta === null) {
+          throw new ConvexError("Uploaded logo file not found. Please retry.");
+        }
+        if (usedAsAttachment !== null) {
+          throw new ConvexError("FILE_ALREADY_ATTACHED");
+        }
+        if (
+          !storageMeta.contentType ||
+          !ALLOWED_LOGO_TYPES.has(storageMeta.contentType)
+        ) {
+          throw new ConvexError("Upload a PNG, JPG, or WebP logo image.");
+        }
+        if (
+          !Number.isFinite(storageMeta.size) ||
+          storageMeta.size <= 0 ||
+          storageMeta.size > MAX_LOGO_BYTES
+        ) {
+          throw new ConvexError("Logo file must be 2 MB or smaller.");
+        }
+      }
       nextLogoId = args.logoStorageId;
     }
 
@@ -172,6 +224,14 @@ export const update = mutation({
       defaultLetterheadMode: args.defaultLetterheadMode,
       preprintedTopMarginMm: Math.round(args.preprintedTopMarginMm),
       pcpndtDeclaration: args.pcpndtDeclaration?.trim() || undefined,
+      workflowMode:
+        args.workflowMode ??
+        existing?.workflowMode ??
+        ("full_hospital" as WorkflowMode),
+      upiVpa: existing?.upiVpa,
+      upiPayeeName: existing?.upiPayeeName,
+      upiMerchantMode: existing?.upiMerchantMode,
+      upiMc: existing?.upiMc,
       updatedBy: actor._id,
       updatedAt: now,
     };
@@ -193,6 +253,78 @@ export const update = mutation({
       summary: `Updated hospital branding & print settings (${hospitalName})`,
       metadata: {
         via: "admin_branding",
+      },
+    });
+
+    return { saved: true, updatedAt: now };
+  },
+});
+
+/**
+ * Updates non-secret direct UPI QR display settings (admin only).
+ * Gateway API keys and webhook secrets MUST live in Convex env vars, never here.
+ */
+export const updatePayments = mutation({
+  args: {
+    upiVpa: v.optional(v.string()),
+    upiPayeeName: v.optional(v.string()),
+    upiMerchantMode: v.boolean(),
+    upiMc: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const actor = await requireRole(ctx, ["admin"]);
+
+    const upiVpa = args.upiVpa?.trim() || undefined;
+    if (upiVpa && !UPI_VPA_RE.test(upiVpa)) {
+      throw new ConvexError("Enter a valid UPI ID (e.g. clinicname@upi).");
+    }
+
+    const upiPayeeName = args.upiPayeeName?.trim().slice(0, 50) || undefined;
+    const upiMc = args.upiMerchantMode ? args.upiMc?.trim() || undefined : undefined;
+    if (upiMc && !UPI_MC_RE.test(upiMc)) {
+      throw new ConvexError("Merchant category code (MCC) must be 4 digits.");
+    }
+
+    const existing = await ctx.db
+      .query("facilitySettings")
+      .withIndex("by_key", (q) => q.eq("key", "default"))
+      .unique();
+
+    const now = Date.now();
+    let targetId: string;
+    if (existing === null) {
+      targetId = await ctx.db.insert("facilitySettings", {
+        ...DEFAULT_FACILITY_SETTINGS,
+        upiVpa,
+        upiPayeeName,
+        upiMerchantMode: args.upiMerchantMode,
+        upiMc,
+        updatedBy: actor._id,
+        updatedAt: now,
+      });
+    } else {
+      await ctx.db.patch("facilitySettings", existing._id, {
+        upiVpa,
+        upiPayeeName,
+        upiMerchantMode: args.upiMerchantMode,
+        upiMc,
+        updatedBy: actor._id,
+        updatedAt: now,
+      });
+      targetId = existing._id;
+    }
+
+    await recordAuditLog(ctx, {
+      actorUserId: actor._id,
+      actorName: actor.name,
+      action: "facility.payments_updated",
+      targetTable: "facilitySettings",
+      targetId,
+      summary: upiVpa
+        ? `Updated direct UPI QR settings (${upiVpa})`
+        : "Cleared direct UPI QR ID",
+      metadata: {
+        via: "admin_payments",
       },
     });
 

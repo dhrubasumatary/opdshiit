@@ -2,9 +2,14 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { recordAuditLog } from "./lib/audit";
 import { requireDoctorForSignOff, requireRole } from "./lib/auth";
-import { hasMeaningfulHtmlContent, sanitizeReportHtml } from "./lib/html";
+import {
+  hasFilledStructuredResult,
+  hasMeaningfulHtmlContent,
+  sanitizeReportHtml,
+} from "./lib/html";
 
 const REPORT_VIEW_ROLES = ["lab", "doctor", "admin"] as const;
+const FRONT_DESK_ROLES = ["reception", "admin"] as const;
 const DRAFT_EDIT_ROLES = ["lab", "doctor"] as const;
 
 /**
@@ -51,7 +56,11 @@ export const getLabPacket = query({
 
     const activeOrders = orders
       .filter((order) => order.status !== "cancelled")
-      .sort((a, b) => a.createdAt - b.createdAt);
+      .sort((a, b) => {
+        const deptCmp = a.department.localeCompare(b.department);
+        if (deptCmp !== 0) return deptCmp;
+        return a.serviceName.localeCompare(b.serviceName);
+      });
 
     const items = await Promise.all(
       activeOrders.map(async (order) => {
@@ -77,6 +86,59 @@ export const getLabPacket = query({
 });
 
 /**
+ * Reception-safe read-only packet containing ONLY `signed_off` latest versions.
+ * Never returns draft versions, unsigned orders, or unverified text.
+ */
+export const getSignedLabPacketForReceipt = query({
+  args: {
+    labNo: v.string(),
+  },
+  handler: async (ctx, { labNo }) => {
+    await requireRole(ctx, FRONT_DESK_ROLES);
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_labNo", (q) => q.eq("labNo", labNo))
+      .take(50);
+
+    const signedOrders = orders
+      .filter((order) => order.status === "signed_off")
+      .sort((a, b) => {
+        const deptCmp = a.department.localeCompare(b.department);
+        if (deptCmp !== 0) return deptCmp;
+        return a.serviceName.localeCompare(b.serviceName);
+      });
+
+    const items = await Promise.all(
+      signedOrders.map(async (order) => {
+        const versions = await ctx.db
+          .query("reportVersions")
+          .withIndex("by_order_version", (q) => q.eq("orderId", order._id))
+          .order("desc")
+          .take(20);
+        const latestSigned =
+          versions.find((ver) => ver.status === "signed_off") ?? null;
+        const firstSigned = [...versions]
+          .reverse()
+          .find((ver) => ver.status === "signed_off" && !ver.isAmendment);
+        return {
+          order,
+          latestVersion: latestSigned,
+          originalSignedAt: firstSigned?.signedOffAt,
+        };
+      })
+    );
+
+    return items.filter(
+      (item): item is {
+        order: typeof item.order;
+        latestVersion: NonNullable<typeof item.latestVersion>;
+        originalSignedAt: typeof item.originalSignedAt;
+      } => item.latestVersion !== null
+    );
+  },
+});
+
+/**
  * Saves or updates a draft report (`lab` and `doctor` only; `admin` is read-only).
  * Cannot edit once `order.status === "signed_off"`.
  */
@@ -86,8 +148,12 @@ export const saveDraft = mutation({
     expectedVersion: v.number(),
     contentHtml: v.string(),
     templateCode: v.optional(v.string()),
+    unverifiedOcrRowIds: v.optional(v.array(v.string())),
   },
-  handler: async (ctx, { orderId, expectedVersion, contentHtml, templateCode }) => {
+  handler: async (
+    ctx,
+    { orderId, expectedVersion, contentHtml, templateCode, unverifiedOcrRowIds }
+  ) => {
     const actor = await requireRole(ctx, DRAFT_EDIT_ROLES);
     const order = await ctx.db.get("orders", orderId);
     if (order === null) {
@@ -96,7 +162,9 @@ export const saveDraft = mutation({
     if (order.version !== expectedVersion) {
       throw new ConvexError("VERSION_CONFLICT");
     }
+    // Relax phlebotomy hard gate so techs/doctors can enter drafts even before clicking Sample taken.
     if (
+      order.status !== "pending_sample" &&
       order.status !== "sample_collected" &&
       order.status !== "draft_entered"
     ) {
@@ -107,6 +175,12 @@ export const saveDraft = mutation({
     if (!hasMeaningfulHtmlContent(sanitized)) {
       throw new ConvexError("Report content cannot be empty.");
     }
+    if (!hasFilledStructuredResult(sanitized)) {
+      throw new ConvexError("Enter at least one result value before saving.");
+    }
+    const cleanUnverified = unverifiedOcrRowIds
+      ? Array.from(new Set(unverifiedOcrRowIds.map((id) => id.trim()).filter(Boolean))).slice(0, 100)
+      : undefined;
 
     const now = Date.now();
     const latest = await ctx.db
@@ -122,6 +196,8 @@ export const saveDraft = mutation({
       await ctx.db.patch("reportVersions", latest._id, {
         contentHtml: sanitized,
         templateCode: templateCode?.trim().toUpperCase() || latest.templateCode,
+        unverifiedOcrRowIds:
+          cleanUnverified !== undefined ? cleanUnverified : latest.unverifiedOcrRowIds,
         enteredBy: actor._id,
         enteredByName: actor.name,
         enteredAt: now,
@@ -138,6 +214,7 @@ export const saveDraft = mutation({
         isAmendment: false,
         templateCode: templateCode?.trim().toUpperCase() || undefined,
         contentHtml: sanitized,
+        unverifiedOcrRowIds: cleanUnverified,
         enteredBy: actor._id,
         enteredByName: actor.name,
         enteredAt: now,
@@ -182,8 +259,12 @@ export const signOff = mutation({
     expectedVersion: v.number(),
     contentHtml: v.optional(v.string()),
     templateCode: v.optional(v.string()),
+    unverifiedOcrRowIds: v.optional(v.array(v.string())),
   },
-  handler: async (ctx, { orderId, expectedVersion, contentHtml, templateCode }) => {
+  handler: async (
+    ctx,
+    { orderId, expectedVersion, contentHtml, templateCode, unverifiedOcrRowIds }
+  ) => {
     const doctor = await requireDoctorForSignOff(ctx);
     const order = await ctx.db.get("orders", orderId);
     if (order === null) {
@@ -192,7 +273,9 @@ export const signOff = mutation({
     if (order.version !== expectedVersion) {
       throw new ConvexError("VERSION_CONFLICT");
     }
+    // Allow direct doctor sign-off from `pending_sample`, `sample_collected`, or `draft_entered`.
     if (
+      order.status !== "pending_sample" &&
       order.status !== "sample_collected" &&
       order.status !== "draft_entered"
     ) {
@@ -211,6 +294,23 @@ export const signOff = mutation({
     if (!hasMeaningfulHtmlContent(sanitized)) {
       throw new ConvexError("Report content cannot be empty before sign-off.");
     }
+    if (!hasFilledStructuredResult(sanitized)) {
+      throw new ConvexError("Enter at least one result value before sign-off.");
+    }
+    const rawPending =
+      unverifiedOcrRowIds !== undefined
+        ? unverifiedOcrRowIds
+        : latest?.status === "draft"
+          ? latest.unverifiedOcrRowIds ?? []
+          : [];
+    const pendingVerify = Array.from(
+      new Set(rawPending.map((id) => id.trim()).filter(Boolean))
+    );
+    if (pendingVerify.length > 0) {
+      throw new ConvexError(
+        `Verify ${pendingVerify.length} scanned value${pendingVerify.length === 1 ? "" : "s"} before sign-off.`
+      );
+    }
 
     const now = Date.now();
     let reportVersionId;
@@ -220,6 +320,7 @@ export const signOff = mutation({
       await ctx.db.patch("reportVersions", latest._id, {
         contentHtml: sanitized,
         templateCode: templateCode?.trim().toUpperCase() || latest.templateCode,
+        unverifiedOcrRowIds: undefined,
         status: "signed_off",
         signedOffBy: doctor._id,
         signedOffByName: doctor.name,
@@ -325,6 +426,9 @@ export const amendSignedReport = mutation({
     const sanitized = sanitizeReportHtml(contentHtml);
     if (!hasMeaningfulHtmlContent(sanitized)) {
       throw new ConvexError("Amended report content cannot be empty.");
+    }
+    if (!hasFilledStructuredResult(sanitized)) {
+      throw new ConvexError("Enter at least one result value before signing.");
     }
 
     const now = Date.now();

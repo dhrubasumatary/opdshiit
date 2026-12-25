@@ -1,144 +1,74 @@
-# OPD Desk — Design System
+# OPD Desk — Design System (V5: Clinical Liquid Glass)
 
-Goal: a calm, fast, uncluttered tool that hospital staff use all day. Light theme, one column where possible, one main action per screen, keyboard-friendly.
-
----
-
-## 1. Principles
-
-1. **Calm light theme.** Cool grey canvas, white work surfaces, dark ink. No dark mode, gradients, or loud colors.
-2. **One deep teal for clickable things only.** Deep teal (`#0B5D6B`) marks clickable actions (primary button, links), the active nav underline, and keyboard focus rings. Static labels, quantities, and non-clickable badges stay dark or muted ink.
-3. **Amber and red only for real warnings.**
-   - **Amber:** any unpaid dues (`> ₹0.00`), unsaved draft warning, offline banner.
-   - **Red:** errors, failed saves, deactivated accounts, destructive confirmation actions.
-4. **Minimal chrome.** Few cards, few shadows, few borders, no redundant labels, badges, hints, or dividers.
-5. **Single column, centred.** Prefer a focused centred column over split panes so reception looks at one task at a time.
-6. **One main button per screen.** Secondary actions are quiet text links or subtle outlined buttons.
-7. **Motion only as feedback.** Under `200ms`, confirming `saved`, `billed`, or `status changed`. Respect `prefers-reduced-motion: reduce`.
+Calm, high-contrast outpatient & diagnostic workspace built on shadcn/ui, Tailwind CSS v4 tokens, `Inter` + `IBM Plex Mono`, Framer Motion (`motion/react`), and light-mode optical **Liquid Glass** strictly separated by layer.
 
 ---
 
-## 2. Color Tokens
+## 1. Layer Separation (Optical Glass Rule)
 
-| Role | Token | Hex | Usage |
-|---|---|---|---|
-| App canvas | `--bg-canvas` | `#F3F5F7` | Cool grey page backdrop |
-| Work surface | `--bg-surface` | `#FFFFFF` | Forms, tables, patient strip, top bar |
-| Subtle surface | `--bg-subtle` | `#F7F9FA` | Table header row |
-| Hover surface | `--bg-hover` | `#EEF2F5` | Row hover |
-| Selected surface | `--bg-selected` | `#E6F2F4` | Active list/dropdown option |
-| Primary ink | `--ink-primary` | `#111C21` | Headings, patient name, totals |
-| Secondary ink | `--ink-secondary` | `#43535B` | Body metadata, nav links |
-| Muted ink | `--ink-muted` | `#64747C` | Placeholders, empty states, quiet hints |
-| Hairline border | `--border-default` | `#DCE2E6` | Row and section separators |
-| Input border | `--border-strong` | `#BFCAD0` | Inputs and secondary buttons |
-| Primary (deep teal) | `--teal-600` | `#0B5D6B` | One main button per screen, active nav, focus ring |
-| Primary hover | `--teal-700` | `#084954` | Hover/active state for primary button |
-| Primary tint | `--teal-50` | `#E6F2F4` | Saved/billed confirmation wash |
-| Amber warning ink | `--amber-700` | `#9A3D08` | Any dues > ₹0.00, offline banner |
-| Amber surface | `--amber-50` | `#FEF6EA` | Dues chip, offline banner |
-| Amber border | `--amber-200` | `#F2CFA0` | Dues chip, offline banner |
-| Red error ink | `--red-700` | `#B42318` | Failed requests, inactive status, destructive actions |
-| Red surface | `--red-50` | `#FDF2F2` | Error banners |
-| Red border | `--red-200` | `#F3C4C0` | Error banners |
+Never stack glass on glass. Keep content surfaces opaque for all-day clinical legibility:
 
-Shadows:
-- Default work surfaces, top bar, patient strip: **none** (hairline `1px` border only).
-- Dialogs and menus: `0 10px 28px rgba(17, 28, 33, 0.12)`.
+- **L0 — Ambient Canvas (`.opd-ambient-canvas`):** Cool porcelain base (`#f2f5f7`) with subtle emerald, cyan, and warm-stone caustic washes behind floating chrome and `/login`.
+- **L1 — Solid Paper Workspace (`bg-card` / `#ffffff`):** Full-bleed desktop sheet (`lg:rounded-xl lg:shadow-glass-sheet`), tables, forms, patient rows, bill lines, and result grids stay 100% opaque.
+- **L2 — Embedded Frosted Chrome:** Detached desktop left rail (`.opd-glass-rail`), mobile top bar & sticky `PatientStrip` (`.opd-glass-strip`), bottom action docks (`.opd-glass-dock`), floating review/save pills (`.opd-glass-pill`), and active sliding thumbs (`.opd-glass-thumb` over `bg-glass-track`).
+- **L3 — Floating Glass Overlays:** `Dialog`, `AlertDialog`, `Sheet`, `Popover`, `DropdownMenu`, `Select`, `Command`, Sonner toasts, and the `/login` hero card (`.opd-glass-overlay` / `.opd-glass-popover` / `.opd-glass-login` with `.opd-glass-sheen`), backed by `.opd-scrim`. Inner wrappers (such as `Command` and `AppShell` rail body) stay `bg-transparent` so backdrop refraction is never masked.
+- **Fallbacks:** `@supports not (backdrop-filter)`, `@media (prefers-reduced-transparency: reduce)`, and `@media (prefers-contrast: more)` gracefully switch glass chrome to crisp opaque surfaces. `@media print` hides all portals/chrome and prints pure `#ffffff`.
+
+---
+
+## 2. Visual Tokens & Strict Geometry
+
+- **Accent:** Single clinical emerald-teal (`#0f766e`) for primary actions and active navigation.
+- **Semantics:** Amber (`#b45309` / `#fffbeb`) strictly for unpaid dues, unsaved edits, pending samples, and offline alerts (never healthy staff roles). Red (`#b91c1c` / `#fef2f2`) strictly for errors, abnormal H/L flags, inactive accounts, and destructive actions. Green (`#047857` / `#ecfdf5`) strictly for paid/signed completion.
+- **Enforcement:** Zero raw hex colors, arbitrary pixel classes, or raw `<button>/<input>/<textarea>/<select>/<table>` outside `src/components/ui/` (`npm run lint:ui`).
+- **Control heights:** `h-9` (36px) default; `h-7` (28px) compact inline actions (`size="sm"` / `"icon-sm"`).
+- **Concentric radii:** `outerR = innerR + padding` across `rounded-sm` (6px), `rounded-md` (8px), `rounded-lg` (12px), `rounded-xl` (16px), and `rounded-2xl` (20px). For example, the rail uses `rounded-xl` with `p-2` and `rounded-md` active thumbs.
+- **Icons:** `lucide-react` at a unified `stroke-width: 1.75` enforced globally in `src/index.css`.
 
 ---
 
 ## 3. Typography
 
-- **One typeface:** `IBM Plex Sans` (bundled locally via `@fontsource/ibm-plex-sans` so offline use never breaks). Fallback: `"Segoe UI", system-ui, sans-serif`.
-- **Tabular numbers:** `font-variant-numeric: tabular-nums lining-nums;` on all money, ages, phone numbers, UHIDs, dates, counts, and numeric table cells.
-- **Minimum body size:** `14px`.
-
-| Use | Size / Line-height | Weight |
-|---|---|---|
-| Screen title | `20px / 28px` | `600` |
-| Patient name (strip) | `16px / 22px` | `600` |
-| Section heading | `15px / 22px` | `600` |
-| Body / table / input | `14px / 20px` | `400` (`500` emphasis) |
-| Label / table header | `12px / 16px` | `500` |
+- **UI sans:** `Inter` with `tabular-nums lining-nums` on money, ages, phone numbers, dates, and counts.
+- **Identifiers:** `IBM Plex Mono` (`.opd-mono`) for UHIDs, Bill Nos, Lab Nos, service codes, and template codes.
+- **Scale:** `20px` page title (`PageHeader`), `text-3xl` single hero total (`Collected` KPI / Bill checkout total), `16px` patient name (`PatientStrip`), `14px` body/controls/tables, `12px` labels/headers/chips.
 
 ---
 
-## 4. Signature Element: Patient Strip
+## 4. Global Shell & Responsive Breakpoints
 
-Pinned at the top directly below the `48px` top bar on every patient screen (`sticky top-[48px] z-20`). Always identical left-to-right:
-
-```
-Name    Age / Sex    UHID                         Dues ₹X.XX
-```
-
-- **Fields:** `Name`, `age/sex`, `UHID`, `dues`. Nothing else.
-- **Surface:** white (`#FFFFFF`), bottom `1px` hairline (`#DCE2E6`), `3px` deep teal left accent (`#0B5D6B`).
-- **Dues rule:**
-  - `₹0.00`: calm muted ink (`Dues ₹0.00`).
-  - Any dues `> ₹0.00`: **amber** (`Due ₹450.00`, `#FEF6EA` bg / `#9A3D08` text / `#F2CFA0` border).
-- Hidden when no patient is picked (for example, on the opening Front desk search screen) and on Login / Admin.
+- **Detached left rail (`AppShell.tsx`):** Floating `opd-glass-rail rounded-xl` on desktop (`>= 1024px`), collapsible (`208px` ↔ `56px` icon rail with tooltips), auto-compact at `1024–1279px` on `/worklist`. Mobile (`< 1024px`) uses a frosted `.opd-glass-strip` header and slide-out glass `Sheet`.
+- **Unified `AccountPopover`:** Houses current user, `Switch account` (username-only `?username=...` via atomic `signOutSafely`, never passwords), and `Sign out`.
+- **Front Desk POS:** Centered single-column `PatientFinder` when no patient is selected; 2-pane split (`1fr` + `380px` ledger with sticky `.opd-glass-dock` checkout footer) at `xl:` (`>= 1280px`). Below `xl:`, a floating `.opd-glass-pill` dock opens `BillLedgerPane` inside a `Sheet`.
+- **Worklist + Result Entry:** Compact 2-row header + `Filter` `Popover`, split master-detail (`288px` at `lg:`, `320px` at `xl:` + `1fr`) at `lg:` (`>= 1024px`). Below `lg:`, selecting a case opens `/result-entry?orderId=...`.
+- **Result Grids & Scans:** `ResultRowsGrid` uses borderless-at-rest inputs, surgical `border-l-2` abnormal/review accents, and stacked mobile cards below `640px` (zero horizontal scroll at `390px`). `AttachmentOcrPanel` stays collapsed as `Attach scan` until used; its modal pairs a floating `.opd-glass-pill` zoom/rotate dock with a `Document | Values` toggle below `lg:`.
 
 ---
 
-## 5. Front Desk Flow (One Column, Centred)
+## 5. Quiet Status & Progressive Onboarding
 
-Centered container (`max-w-[760px]`):
-
-1. **Opening view (Search):**
-   - One large patient search input (mobile, name, or UHID) and one primary **`New patient`** button. Nothing else on the canvas.
-2. **After a patient is picked (Bill):**
-   - Patient strip pinned at the top.
-   - Centred **New bill** surface only:
-     - **"Add test or service"** search box at the top, auto-focused when the bill opens. `Enter` adds the top match.
-     - Line items with editable quantity (dark ink, `tabular-nums`) and a quiet remove button.
-     - Small **"Add discount"** link revealing discount amount and approver fields (collapsed by default).
-     - **Total** sits above payment.
-     - **Payment mode** and **Received** sit side by side. **Received** auto-fills with the total while staying editable; if less than the total, show the due amount in amber.
-     - One primary button: **`Save and print`** (`Ctrl+Enter` triggers the same action).
-   - **Recent bills** stays collapsed below as a single quiet toggle row.
-3. **Registration (New patient):**
-   - Own short centred form with the 4 required fields only: **Name**, **Mobile**, **Gender**, **Age**.
-   - All optional fields (title, middle/last name split if needed, second mobile, DOB, category, doctor, referred by, address, city/district, state, PIN, next of kin) live inside a collapsed **`More details`** toggle.
-   - One primary **`Register patient`** button (plus quiet `Cancel`).
+- **`PatientStrip`:** Sticky frosted `.opd-glass-strip` identity bar (`Avatar`, name, age/sex, `CopyChip` UHID, mobile, amber `Due` action button only when `duesPaise > 0`, `Change` + `…` menu).
+- **`OrderStageStatus`:** Single-word `StatusDot` replacing noisy 4-circle chains; hovering reveals the compact 4-step breakdown (`Billed · Sample · Result · Signed`).
+- **Auto-hiding Admin Setup pill:** `Admin > Staff` reads `api.users.getSetupStatus` (bounded indexed server query unaffected by UI filters) and shows `Setup: N left` in `PageHeader` only while items remain incomplete; it vanishes automatically once configured.
+- **Minimal `/login`:** Centered floating `.opd-glass-login` card over `.opd-ambient-canvas` with zero fake specimen cards or 4-icon marketing strips.
 
 ---
 
-## 6. Keyboard & Focus
+## 6. Motion Grammar
 
-- Full keyboard navigation (`Tab`, `Shift+Tab`, `Enter` to submit or add top service match, `Esc` to close dialogs).
-- On the bill screen, **`Ctrl+Enter`** triggers **Save and print**.
-- Clear visible focus ring everywhere: `outline: 2px solid #0B5D6B; outline-offset: 2px;`.
-- **`Ctrl+K`:** deferred until patient search is built in Step 2. Do not show `Ctrl+K` buttons or hints before then.
+All motion primitives live in `src/lib/motion.ts` and respect `prefers-reduced-motion: reduce`.
 
----
-
-## 7. Motion (Feedback Only, `< 200ms`)
-
-- **Saved / billed / status changed:** subtle `#E6F2F4` teal wash fading to white in `180ms ease-out`, or brief inline confirmation text.
-- **Hover / focus / press:** `120ms ease-out` color/border transition.
-- **Dialog open:** `140ms ease-out` opacity fade.
-- Disable all motion under `prefers-reduced-motion: reduce`.
+- **Curves & Springs:** `EASE_OPTICAL`, `SPRING_OVERLAY` for glass sheets/dialogs, `SPRING_THUMB` (`460/36/0.85`) for sliding thumbs, `SPRING_POP` for H/L flags.
+- **State feedback:** `ActionStateButton`, `StatefulIcon`, and `CopyChip` animate `idle → loading → success → idle`.
+- **Spatial continuity (`layoutId`):** `Tabs`, `ToggleGroup` glass thumb, desktop/mobile nav pills (isolated via `<LayoutGroup>`), Worklist active bar, and sibling test pills.
+- **Numeric feedback:** `RupeeDisplay animate` springs live bill totals and Admin `Collected` hero KPI.
+- **Highlights:** `.opd-feedback-wash` flashes rows filled by scanned analyzer values.
 
 ---
 
-## 8. Screen States (Loading, Empty, Error, Offline)
+## 7. Copy & Security Discipline
 
-| Screen | Loading | Empty | Error | Offline |
-|---|---|---|---|---|
-| **Login** | Button disabled with `"Signing in..."` | N/A | Inline red alert above submit; username preserved | Amber strip at top; submit disabled |
-| **Front desk** | Subtle flat placeholder bars matching active view | Search prompt only (no extra cards) | Inline red alert preserving typed fields + `Retry` | Slim amber banner under top bar; saving/billing disabled |
-| **Worklist** | Flat `40px` placeholder rows | `"No orders match these filters"` + `Clear filters` | Inline red bar above table + `Retry` | Slim amber banner; last rows readable; updates disabled |
-| **Result entry** | Flat placeholders matching strip + editor | `"Select an order from the Worklist"` | Inline red bar preserving unsaved text + `Retry` | Slim amber banner; warns draft not yet synced; sign-off disabled |
-| **Admin** | Flat `40px` placeholder rows | One-line empty message in table | Inline red alert preserving typed fields | Slim amber banner; mutating actions disabled |
-
----
-
-## 9. Rules Check
-
-- Light theme, cool grey canvas (`#F3F5F7`), white surfaces (`#FFFFFF`), dark ink (`#111C21`), one deep teal (`#0B5D6B`).
-- One typeface (`IBM Plex Sans`), `tabular-nums`, body text `>= 14px`.
-- One main button per screen.
-- Few cards, few shadows, calm hairline dividers.
-- Patient strip always shows `Name`, `age/sex`, `UHID`, `dues` (amber for any dues).
-- No `Ctrl+K` until Step 2.
+- Short operational copy only; never show dev/schema jargon (`integer paise`, `IST rollups`, `immutable`, `OCR`, `actor`) in staff-facing UI.
+- One primary CTA per view/pane; secondary actions use `outline`, `ghost`, or `link`.
+- OS-aware keyboard hints (`⌘↵`/`Ctrl+↵`, `⌘K`/`Ctrl+K`).
+- Never embed hardcoded credentials in client code; never weaken server RBAC (`requireDoctorForSignOff`).

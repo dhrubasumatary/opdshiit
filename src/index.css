@@ -1,10 +1,11 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 @theme inline {
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Core surfaces & ink */
+  /* Cool Porcelain & Luminous White surfaces */
   --color-background: var(--bg-canvas);
   --color-foreground: var(--ink-primary);
   --color-card: var(--bg-surface);
@@ -17,7 +18,7 @@
   --color-paper: var(--bg-paper);
   --color-paper-border: var(--border-paper);
 
-  /* Brand & interactive */
+  /* Crisp emerald-teal clinical accent */
   --color-primary: var(--accent-primary);
   --color-primary-hover: var(--accent-hover);
   --color-primary-foreground: #ffffff;
@@ -27,14 +28,15 @@
   --color-muted-foreground: var(--ink-muted);
   --color-accent: var(--accent-soft);
   --color-accent-foreground: var(--ink-primary);
+  --color-accent-border: var(--accent-border);
 
-  /* Borders */
+  /* Crisp slate hairlines */
   --color-border: var(--border-subtle);
   --color-border-hover: var(--border-hover);
   --color-input: var(--border-control);
   --color-ring: var(--accent-primary);
 
-  /* Semantic triplets */
+  /* Semantic status triplets */
   --color-success: var(--status-ok);
   --color-success-bg: var(--status-ok-bg);
   --color-success-border: var(--status-ok-border);
@@ -52,62 +54,205 @@
   --color-destructive-border: var(--status-crit-border);
   --color-destructive-foreground: #ffffff;
 
-  /* Strict radii (3 + pill) */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  /* Department pastel identity tokens */
+  --color-dept-hema: #be123c;
+  --color-dept-hema-bg: #fff1f2;
+  --color-dept-hema-border: #fecdd3;
+  --color-dept-bio: #0f766e;
+  --color-dept-bio-bg: #f0fdfa;
+  --color-dept-bio-border: #99f6e4;
+  --color-dept-micro: #4338ca;
+  --color-dept-micro-bg: #eef2ff;
+  --color-dept-micro-border: #c7d2fe;
+  --color-dept-histo: #7e22ce;
+  --color-dept-histo-bg: #faf5ff;
+  --color-dept-histo-border: #e9d5ff;
+  --color-dept-rad: #0369a1;
+  --color-dept-rad-bg: #f0f9ff;
+  --color-dept-rad-border: #bae6fd;
+  --color-dept-proc: #b45309;
+  --color-dept-proc-bg: #fffbeb;
+  --color-dept-proc-border: #fde68a;
+  --color-dept-opd: #334155;
+  --color-dept-opd-bg: #f1f5f9;
+  --color-dept-opd-border: #cbd5e1;
+  --color-dept-pkg: #6d28d9;
+  --color-dept-pkg-bg: #f5f3ff;
+  --color-dept-pkg-border: #ddd6fe;
 
-  /* Strict shadows (2 max) */
-  --shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.05);
-  --shadow-lg: 0 14px 36px -14px rgba(28, 25, 23, 0.18);
+  /* Concentric iOS-style radii scale */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-3xl: 28px;
+
+  /* Glass surface / divider / border color hooks */
+  --color-glass-track: var(--glass-track-bg);
+  --color-glass-divider: var(--glass-divider);
+  --color-glass-border: var(--glass-border-outer);
+  --color-glass-well: var(--glass-well-solid);
+  --color-glass-rim: var(--glass-rim-highlight);
+
+  /* Clean, restrained iOS-grade elevation (zero murky drop shadows) */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 0 0 0.5px rgba(15, 23, 42, 0.05);
+  --shadow-overlay: 0 24px 64px -16px rgba(15, 23, 42, 0.18), 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+  --shadow-raised: var(--shadow-overlay);
+  --shadow-lg: var(--shadow-overlay);
+  --shadow-glass-xs: var(--elev-glass-xs);
+  --shadow-glass-tile: var(--elev-glass-tile);
+  --shadow-glass-tile-hover: var(--elev-glass-tile-hover);
+  --shadow-glass-thumb: var(--elev-glass-thumb);
+  --shadow-glass-rail: var(--elev-glass-rail);
+  --shadow-glass-sheet: var(--elev-glass-sheet);
+  --shadow-glass-pill: var(--elev-glass-pill);
+  --shadow-glass-dock: var(--elev-glass-dock);
+  --shadow-glass-search: var(--elev-glass-search);
+  --shadow-glass-overlay: var(--elev-glass-overlay);
+  --shadow-glass-login: var(--elev-glass-login);
+  --shadow-glass-cta: var(--elev-glass-cta);
 }
 
 :root {
-  --radius: 0.375rem;
+  --radius: 0.75rem;
 
-  /* Mineral & Paper surfaces */
-  --bg-canvas: #f8f7f4;
+  /* iOS 26 system grouped canvas & crisp pure-white inset surfaces */
+  --bg-canvas: #f2f2f7;
   --bg-surface: #ffffff;
-  --bg-subtle: #f2f0ec;
-  --bg-hover: #f5f3ef;
-  --bg-ledger: #fcfbfa;
-  --bg-stage: #eceae3;
-  --bg-paper: #faf8f4;
-  --bg-skel: #ebe8e2;
+  --bg-subtle: #f2f2f7;
+  --bg-hover: #ebebf0;
+  --bg-ledger: #fafafc;
+  --bg-stage: #e5e5ea;
+  --bg-paper: #ffffff;
 
-  /* Warm charcoal ink */
-  --ink-primary: #1c1917;
-  --ink-secondary: #57534e;
-  --ink-muted: #6b655e;
+  /* High-contrast iOS ink hierarchy */
+  --ink-primary: #111827;
+  --ink-secondary: #4b5563;
+  --ink-muted: #6b7280;
 
-  /* Hairlines & WCAG 1.4.11 control borders */
-  --border-subtle: #e8e5df;
-  --border-hover: #d4cfc6;
-  --border-control: #8f8980;
-  --border-paper: #dddad0;
+  /* Whisper hairline borders */
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-hover: rgba(15, 23, 42, 0.16);
+  --border-control: rgba(15, 23, 42, 0.14);
+  --border-paper: #d5dce4;
 
-  /* Deep surgical slate-teal accent */
-  --accent-primary: #1f5c58;
-  --accent-hover: #164643;
-  --accent-soft: #edf4f3;
+  /* Refined clinical teal accent */
+  --accent-primary: #0f766e;
+  --accent-hover: #0d665f;
+  --accent-soft: #f0fdfa;
+  --accent-border: #99f6e4;
 
-  /* Muted semantic triplets */
-  --status-ok: #275a44;
-  --status-ok-bg: #ecf4f0;
-  --status-ok-border: #cfe2d8;
-  --status-info: #1e4e68;
-  --status-info-bg: #ecf3f7;
-  --status-info-border: #cbdbe4;
-  --status-warn: #7c4a03;
-  --status-warn-bg: #faf3e6;
-  --status-warn-border: #ead6b4;
-  --status-warn-hover: #f3e7cf;
-  --status-crit: #8e2420;
-  --status-crit-bg: #faedec;
-  --status-crit-border: #e8c5c3;
-  --status-crit-solid: #9e2a25;
+  /* Brand mark gradient stops (pure CSS tokens for zero hex in .tsx) */
+  --mark-start: #14b8a6;
+  --mark-end: #0284c7;
 
-  --ease-calm: cubic-bezier(0.2, 0, 0, 1);
+  /* Crisp semantic triplets */
+  --status-ok: #047857;
+  --status-ok-bg: #ecfdf5;
+  --status-ok-border: #a7f3d0;
+  --status-info: #0369a1;
+  --status-info-bg: #f0f9ff;
+  --status-info-border: #bae6fd;
+  --status-warn: #b45309;
+  --status-warn-bg: #fffbeb;
+  --status-warn-border: #fde68a;
+  --status-warn-hover: #fef3c7;
+  --status-crit: #dc2626;
+  --status-crit-bg: #fef2f2;
+  --status-crit-border: #fecaca;
+  --status-crit-solid: #dc2626;
+
+  /* Bright luminous light-mode boot curtain */
+  --boot-bg: #f5f7fa;
+  --boot-ink: #111827;
+  --boot-muted: #6b7280;
+  --boot-track: rgba(15, 23, 42, 0.09);
+  --boot-dot: #0d9488;
+  --boot-dot-glow: rgba(13, 148, 136, 0.18);
+
+  /* Clean iOS daylight canvas — subtle pastel breath, zero dirty smog or noise */
+  --canvas-base: #f2f2f7;
+  --caustic-teal: rgba(20, 184, 166, 0.09);
+  --caustic-sky: rgba(56, 189, 248, 0.10);
+  --caustic-indigo: rgba(129, 140, 248, 0.06);
+
+  /* Liquid Glass — used strictly on floating navigation, pills, controls & sheets */
+  --glass-well-solid: #ffffff;
+  --glass-well-bg: #ffffff;
+  --glass-ledger-bg: #ffffff;
+  --glass-rail-bg: rgba(255, 255, 255, 0.78);
+  --glass-overlay-bg: rgba(255, 255, 255, 0.88);
+  --glass-popover-bg: rgba(255, 255, 255, 0.90);
+  --glass-login-bg: rgba(255, 255, 255, 0.76);
+  --glass-pill-bg: rgba(255, 255, 255, 0.76);
+  --glass-thumb-bg: #ffffff;
+  --glass-tile-bg: #ffffff;
+  --glass-dock-bg: rgba(255, 255, 255, 0.84);
+  --glass-strip-bg: rgba(255, 255, 255, 0.80);
+  --glass-tint-warn: rgba(255, 251, 235, 0.92);
+  --glass-tooltip-bg: rgba(17, 24, 39, 0.92);
+  --glass-track-bg: rgba(118, 118, 128, 0.12);
+  --glass-divider: rgba(15, 23, 42, 0.07);
+  --glass-border-outer: rgba(255, 255, 255, 0.85);
+  --glass-rim-highlight: rgba(255, 255, 255, 0.96);
+  --glass-scrim-bg: rgba(15, 23, 42, 0.22);
+
+  /* Ultra-clean iOS elevations */
+  --elev-glass-xs:
+    0 1px 2px rgba(15, 23, 42, 0.05);
+  --elev-glass-tile:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 0 0 0.5px rgba(15, 23, 42, 0.05);
+  --elev-glass-tile-hover:
+    0 4px 12px -4px rgba(15, 23, 42, 0.10),
+    0 0 0 0.5px rgba(15, 23, 42, 0.08);
+  --elev-glass-thumb:
+    0 2px 8px -1px rgba(15, 23, 42, 0.12),
+    0 1px 2px rgba(15, 23, 42, 0.06);
+  --elev-glass-sheet:
+    0 1px 3px rgba(15, 23, 42, 0.04),
+    0 0 0 0.5px rgba(15, 23, 42, 0.05);
+  --elev-glass-pill:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 4px 20px -4px rgba(15, 23, 42, 0.09),
+    0 1px 3px rgba(15, 23, 42, 0.05),
+    0 0 0 0.5px rgba(15, 23, 42, 0.05);
+  --elev-glass-rail: var(--elev-glass-pill);
+  --elev-glass-dock:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 -8px 24px -12px rgba(15, 23, 42, 0.10);
+  --elev-glass-search:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 12px -2px rgba(15, 23, 42, 0.07),
+    0 0 0 0.5px rgba(15, 23, 42, 0.06);
+  --elev-glass-overlay:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 24px 64px -16px rgba(15, 23, 42, 0.18),
+    0 6px 20px -6px rgba(15, 23, 42, 0.08),
+    0 0 0 0.5px rgba(15, 23, 42, 0.06);
+  --elev-glass-login:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 20px 56px -18px rgba(15, 23, 42, 0.12),
+    0 4px 16px -4px rgba(15, 23, 42, 0.05),
+    0 0 0 0.5px rgba(255, 255, 255, 0.90);
+  --elev-glass-cta:
+    0 1px 2px rgba(15, 118, 110, 0.25),
+    0 4px 12px -4px rgba(15, 118, 110, 0.30);
+
+  --blur-scrim: blur(8px) saturate(140%);
+  --blur-rail: blur(28px) saturate(190%);
+  --blur-strip: blur(24px) saturate(180%);
+  --blur-pill: blur(28px) saturate(195%);
+  --blur-well: blur(0px);
+  --blur-overlay: blur(40px) saturate(200%);
+}
+
+/* Pre-paint light guard matching iOS bright wake */
+html.opd-preboot,
+html.opd-preboot body {
+  background-color: var(--boot-bg) !important;
 }
 
 @layer base {
@@ -118,6 +263,7 @@
   html,
   body {
     font-family: var(--font-sans);
+    font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
   }
@@ -127,11 +273,12 @@
     font-size: 14px;
     line-height: 20px;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   button:focus-visible,
   a:focus-visible,
-  input:focus-visible,
+  input:not([data-slot="command-input"]):focus-visible,
   select:focus-visible,
   textarea:focus-visible,
   [role="button"]:focus-visible,
@@ -139,9 +286,34 @@
   [role="tab"]:focus-visible,
   [role="checkbox"]:focus-visible,
   [role="menuitem"]:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-primary);
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.96), 0 0 0 4px rgba(15, 118, 110, 0.55);
   }
+
+  [data-slot="command-input-wrapper"]:focus-within {
+    border-bottom-color: rgba(15, 118, 110, 0.55);
+  }
+
+  svg.lucide {
+    stroke-width: 1.7;
+  }
+
+  /* Zero global permanent grey scrollbar tracks; Radix ScrollArea handles overlay thumbs */
+}
+
+[data-slot="scroll-area-viewport"] > div {
+  display: block !important;
+  min-width: 0 !important;
+}
+
+.opd-scroll-quiet {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.opd-scroll-quiet::-webkit-scrollbar {
+  display: none;
 }
 
 .tabular-nums {
@@ -153,30 +325,303 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-.opd-skel {
-  background-color: var(--bg-skel);
-  border-radius: 4px;
+/* Shimmering loading skeletons */
+@keyframes opd-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
 }
 
+.opd-skel {
+  background: linear-gradient(
+    90deg,
+    #ebebf0 0%,
+    #f5f5f7 45%,
+    #ebebf0 90%
+  );
+  background-size: 200% 100%;
+  animation: opd-shimmer 1.4s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+@layer components {
+  /* BrandMark gradient stops & soft icon elevation */
+  .opd-mark-stop-a {
+    stop-color: var(--mark-start);
+  }
+  .opd-mark-stop-b {
+    stop-color: var(--mark-end);
+  }
+  .opd-mark-shadow {
+    filter: drop-shadow(0 4px 10px rgba(13, 148, 136, 0.22));
+  }
+
+  /* Calm luminous light-mode boot curtain */
+  .opd-boot-curtain {
+    background-color: var(--boot-bg);
+    background-image:
+      radial-gradient(ellipse 60% 50% at 30% 25%, var(--caustic-teal) 0%, transparent 65%),
+      radial-gradient(ellipse 55% 45% at 75% 75%, var(--caustic-sky) 0%, transparent 65%);
+  }
+  .opd-boot-track {
+    background-color: var(--boot-track);
+  }
+  .opd-boot-fill {
+    background: linear-gradient(90deg, var(--mark-start) 0%, var(--mark-end) 100%);
+  }
+
+  /* Clean bright iOS 26 system grouped canvas with whisper pastel light */
+  .opd-ambient-canvas {
+    background-color: var(--canvas-base);
+    background-image:
+      radial-gradient(ellipse 55% 42% at 10% 0%, var(--caustic-teal) 0%, transparent 62%),
+      radial-gradient(ellipse 50% 42% at 92% 4%, var(--caustic-sky) 0%, transparent 60%),
+      radial-gradient(ellipse 46% 38% at 85% 96%, var(--caustic-indigo) 0%, transparent 62%);
+    background-attachment: fixed;
+  }
+
+  .opd-login-optics {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .opd-login-optics::before,
+  .opd-login-optics::after {
+    content: "";
+    position: absolute;
+    border-radius: 9999px;
+    pointer-events: none;
+    z-index: -1;
+  }
+  .opd-login-optics::before {
+    width: 520px;
+    height: 520px;
+    top: -180px;
+    left: 5%;
+    background: radial-gradient(circle, rgba(20, 184, 166, 0.14), transparent 68%);
+    filter: blur(50px);
+  }
+  .opd-login-optics::after {
+    width: 480px;
+    height: 480px;
+    right: 4%;
+    bottom: -180px;
+    background: radial-gradient(circle, rgba(56, 189, 248, 0.14), transparent 68%);
+    filter: blur(50px);
+  }
+
+  /* Simplified crisp glass rim — subtle white edge highlight, zero fake rainbow miter */
+  .opd-rim {
+    position: relative;
+  }
+  .opd-rim-strong {
+    border: 1px solid rgba(255, 255, 255, 0.90);
+  }
+
+  /* Pure white iOS Inset Grouped content cards (zero inner scroll trapping) */
+  .opd-inset-card {
+    background-color: var(--bg-surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .opd-glass-well {
+    background-color: var(--bg-surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .opd-glass-ledger {
+    background-color: var(--bg-surface);
+    box-shadow: var(--elev-glass-pill);
+  }
+
+  /* True iOS 26 Liquid Glass strictly on floating chrome, bars & controls */
+  .opd-glass-bar {
+    background-color: rgba(242, 242, 247, 0.72);
+    -webkit-backdrop-filter: var(--blur-pill);
+    backdrop-filter: var(--blur-pill);
+    border-bottom: 0.5px solid rgba(15, 23, 42, 0.06);
+  }
+
+  .opd-glass-rail {
+    background-color: var(--glass-rail-bg);
+    -webkit-backdrop-filter: var(--blur-rail);
+    backdrop-filter: var(--blur-rail);
+    box-shadow: var(--shadow-glass-rail);
+  }
+
+  .opd-glass-strip {
+    background-color: var(--glass-strip-bg);
+    -webkit-backdrop-filter: var(--blur-strip);
+    backdrop-filter: var(--blur-strip);
+    border-bottom: 0.5px solid var(--glass-divider);
+  }
+
+  .opd-glass-pill {
+    background-color: var(--glass-pill-bg);
+    -webkit-backdrop-filter: var(--blur-pill);
+    backdrop-filter: var(--blur-pill);
+    box-shadow: var(--shadow-glass-pill);
+  }
+
+  .opd-glass-thumb {
+    background-color: var(--glass-thumb-bg);
+    box-shadow: var(--shadow-glass-thumb);
+  }
+
+  .opd-glass-dock {
+    background-color: var(--glass-dock-bg);
+    -webkit-backdrop-filter: var(--blur-pill);
+    backdrop-filter: var(--blur-pill);
+    border-top: 0.5px solid var(--glass-divider);
+    box-shadow: var(--shadow-glass-dock);
+  }
+
+  .opd-glass-tile {
+    background-color: var(--bg-surface);
+    box-shadow: var(--shadow-glass-tile);
+    transition: background-color 140ms ease, box-shadow 160ms ease, transform 140ms ease;
+  }
+  .opd-glass-tile:hover:not(:disabled) {
+    background-color: #fafafc;
+    box-shadow: var(--shadow-glass-tile-hover);
+  }
+  .opd-glass-tile[data-active="true"] {
+    background-color: var(--accent-soft);
+    box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.30);
+  }
+
+  .opd-glass-search {
+    background-color: rgba(255, 255, 255, 0.88);
+    -webkit-backdrop-filter: var(--blur-pill);
+    backdrop-filter: var(--blur-pill);
+    border: 1px solid rgba(255, 255, 255, 0.96);
+    box-shadow: var(--shadow-glass-search);
+  }
+  .opd-glass-search:focus-within {
+    background-color: #ffffff;
+    border-color: rgba(15, 118, 110, 0.38);
+    box-shadow:
+      0 0 0 3px rgba(15, 118, 110, 0.12),
+      0 8px 24px -8px rgba(15, 23, 42, 0.10);
+  }
+
+  .opd-btn-optical {
+    background-color: var(--accent-primary);
+    box-shadow: var(--shadow-glass-cta);
+  }
+  .opd-btn-optical:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+  }
+
+  /* Thick iOS 26 floating sheets, modals, popovers & login card */
+  .opd-glass-overlay,
+  .opd-glass-popover,
+  .opd-glass-sheet {
+    background-color: var(--glass-overlay-bg);
+    -webkit-backdrop-filter: var(--blur-overlay);
+    backdrop-filter: var(--blur-overlay);
+    box-shadow: var(--shadow-glass-overlay);
+  }
+
+  .opd-glass-login {
+    background-color: var(--glass-login-bg);
+    -webkit-backdrop-filter: var(--blur-overlay);
+    backdrop-filter: var(--blur-overlay);
+    box-shadow: var(--shadow-glass-login);
+  }
+
+  .opd-glass-sheen {
+    position: relative;
+  }
+
+  /* Responsive 2-column billing layout (natural document scroll, sticky right Bill card) */
+  .opd-pos-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  @media (min-width: 1024px) {
+    .opd-pos-grid {
+      grid-template-columns: minmax(0, 1fr) 23.5rem;
+    }
+  }
+  @media (min-width: 1280px) {
+    .opd-pos-grid {
+      grid-template-columns: minmax(0, 1fr) 25rem;
+    }
+  }
+
+  .opd-scrim {
+    background-color: var(--glass-scrim-bg);
+    -webkit-backdrop-filter: var(--blur-scrim);
+    backdrop-filter: var(--blur-scrim);
+  }
+
+  .opd-glass-tooltip {
+    background: var(--glass-tooltip-bg);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: var(--shadow-glass-pill);
+  }
+
+  .opd-glass-warn {
+    background: var(--glass-tint-warn);
+    -webkit-backdrop-filter: var(--blur-strip);
+    backdrop-filter: var(--blur-strip);
+    border-bottom: 1px solid var(--status-warn-border);
+  }
+
+  [data-sonner-toast] {
+    -webkit-backdrop-filter: var(--blur-pill);
+    backdrop-filter: var(--blur-pill);
+    box-shadow: var(--shadow-glass-pill) !important;
+  }
+
+  .opd-tour-cutout {
+    position: fixed;
+    pointer-events: none;
+    border-radius: var(--radius-lg);
+    box-shadow:
+      0 0 0 2px rgba(15, 118, 110, 0.60),
+      0 0 0 4px rgba(255, 255, 255, 0.94),
+      0 0 0 9999px rgba(15, 23, 42, 0.34);
+    transition:
+      top 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      left 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      width 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      height 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.opd-stage-desk {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.35) 0%, transparent 70%),
+    var(--bg-stage);
+}
+
+/* Editor / Read-only clinical report content */
 .opd-report-body {
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--ink-primary);
 }
 
 .opd-report-body h2,
 .opd-report-body h3,
 .opd-report-body h4 {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin: 14px 0 4px;
+  letter-spacing: 0.05em;
+  margin: 14px 0 6px;
   color: var(--ink-primary);
 }
 
 .opd-report-body p {
-  margin: 0 0 5px;
+  margin: 0 0 6px;
 }
 
 .opd-report-body ul,
@@ -196,7 +641,7 @@
 .opd-report-body td {
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 5px 8px;
+  padding: 6px 10px;
   text-align: left;
   vertical-align: top;
 }
@@ -235,40 +680,50 @@
   letter-spacing: 0.03em;
 }
 
-/* ===== Authentic Clinical Document & Receipt Styles (Preview + Print) ===== */
+/* Authentic Printable A4 Report & A5 / 80mm Receipt */
+.opd-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.opd-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .opd-paper-shadow {
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-overlay);
 }
 
 .opd-doc-report {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums lining-nums;
-  color: #111111;
+  color: #0f172a;
   background: #ffffff;
   width: 100%;
   max-width: 210mm;
   margin: 0 auto;
   padding: 12mm;
   position: relative;
+  border-radius: 3px;
 }
 
 .opd-doc-report-body {
-  font-size: 9.5pt;
+  font-size: 9.25pt;
   line-height: 1.38;
-  color: #111111;
+  color: #0f172a;
 }
 
 .opd-doc-report-body h2,
 .opd-doc-report-body h3,
 .opd-doc-report-body h4 {
-  font-size: 9pt;
+  font-size: 8.75pt;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  margin: 12pt 0 3pt;
+  margin: 11pt 0 3pt;
   padding-bottom: 2pt;
-  border-bottom: 0.5pt solid #b5b5b5;
-  color: #000000;
+  border-bottom: 0.5pt solid #cbd5e1;
+  color: #0f172a;
   break-after: avoid;
   page-break-after: avoid;
 }
@@ -288,7 +743,7 @@
   border-collapse: collapse;
   margin: 4pt 0 8pt;
   font-size: 8.75pt;
-  line-height: 1.3;
+  line-height: 1.32;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -297,50 +752,50 @@
 }
 
 .opd-doc-report-body th {
-  border-top: 1pt solid #111111;
-  border-bottom: 1pt solid #111111;
-  background: #f5f5f5;
+  border-top: 1pt solid #0f172a;
+  border-bottom: 1pt solid #0f172a;
+  background: #f1f5f9;
   padding: 4pt 6pt;
-  font-size: 7.75pt;
+  font-size: 7.5pt;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   text-align: left;
-  color: #111111;
+  color: #0f172a;
 }
 
 .opd-doc-report-body td {
-  border-bottom: 0.5pt solid #d4d4d4;
+  border-bottom: 0.5pt solid #e2e8f0;
   padding: 3.5pt 6pt;
   vertical-align: top;
   text-align: left;
+  font-weight: 400;
 }
 
-/* Align numeric result column crisply in 4-col pathology tables */
-.opd-doc-report-body th:nth-child(2),
-.opd-doc-report-body td:nth-child(2) {
-  font-weight: 500;
+/* Keep numeric result values single-line only on 3/4-column lab tables so 2-column narrative tables wrap cleanly */
+.opd-doc-report-body table:has(th:nth-child(3)) th:nth-child(2),
+.opd-doc-report-body table:has(th:nth-child(3)) td:nth-child(2) {
   white-space: nowrap;
 }
 
 .opd-doc-report-body td[data-abnormal] {
-  color: #000000;
+  color: #b91c1c;
   font-weight: 700;
-  background-color: transparent;
+  background-color: #fef2f2;
 }
 
 .opd-doc-report-body td[data-abnormal="high"]::after {
   content: "  H";
   font-size: 7.5pt;
   font-weight: 700;
-  color: #8e2420;
+  color: #b91c1c;
 }
 
 .opd-doc-report-body td[data-abnormal="low"]::after {
   content: "  L";
   font-size: 7.5pt;
   font-weight: 700;
-  color: #8e2420;
+  color: #b91c1c;
 }
 
 .opd-doc-packet-frame {
@@ -364,11 +819,25 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2pt 16pt;
-  border-top: 1pt solid #222222;
-  border-bottom: 1pt solid #222222;
-  padding: 5pt 6pt;
+  border: 0.75pt solid #cbd5e1;
+  background: #f8fafc;
+  border-radius: 3px;
+  padding: 6pt 8pt;
   font-size: 8.25pt;
-  line-height: 1.35;
+  line-height: 1.38;
+}
+
+@media screen and (max-width: 639px) {
+  .opd-doc-meta-grid {
+    grid-template-columns: 1fr;
+    gap: 4pt;
+  }
+
+  .opd-doc-receipt-a5,
+  .opd-doc-receipt-a4,
+  .opd-doc-report {
+    padding: 4mm;
+  }
 }
 
 .opd-doc-meta-row {
@@ -378,11 +847,11 @@
 }
 
 .opd-doc-meta-label {
-  color: #555555;
-  font-size: 7.5pt;
+  color: #475569;
+  font-size: 7.25pt;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 .opd-doc-draft-mark {
@@ -397,7 +866,7 @@
   font-size: 46pt;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: rgba(124, 74, 3, 0.11);
+  color: rgba(180, 83, 9, 0.10);
   pointer-events: none;
   user-select: none;
   z-index: 0;
@@ -410,10 +879,11 @@
   max-width: 148mm;
   margin: 0 auto;
   background: #ffffff;
-  color: #111111;
+  color: #0f172a;
   padding: 8mm;
   font-size: 8.5pt;
   line-height: 1.35;
+  border-radius: 3px;
 }
 
 .opd-doc-receipt-a4 {
@@ -423,10 +893,11 @@
   max-width: 210mm;
   margin: 0 auto;
   background: #ffffff;
-  color: #111111;
+  color: #0f172a;
   padding: 12mm;
   font-size: 9pt;
   line-height: 1.38;
+  border-radius: 3px;
 }
 
 .opd-doc-receipt-thermal80 {
@@ -437,20 +908,22 @@
   background: #ffffff;
   color: #000000;
   padding: 4mm;
-  font-size: 8pt;
-  line-height: 1.3;
+  font-size: 7.75pt;
+  line-height: 1.32;
+  border-radius: 2px;
 }
 
 .opd-doc-thermal-rule {
-  border-top: 1px dashed #222222;
+  border-top: 1px dashed #334155;
   margin: 5pt 0;
 }
 
 .opd-doc-stamp {
   display: inline-block;
-  border: 1.5pt solid #111111;
+  border: 1.5pt solid #0f172a;
+  border-radius: 2px;
   padding: 1.5pt 6pt;
-  font-size: 8pt;
+  font-size: 7.5pt;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -459,13 +932,6 @@
 .opd-doc-page-break {
   break-before: page;
   page-break-before: always;
-}
-
-.opd-login-texture {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-  background-size: 40px 40px;
 }
 
 @keyframes opd-teal-wash {
@@ -477,36 +943,175 @@
   }
 }
 
-@keyframes opd-fade-in {
+@keyframes opd-amber-wash {
   0% {
-    opacity: 0;
+    background-color: var(--status-warn-bg);
   }
   100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes opd-collapsible-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
     opacity: 1;
   }
 }
 
+@keyframes opd-collapsible-up {
+  from {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes opd-status-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
 .opd-feedback-wash {
-  animation: opd-teal-wash 150ms var(--ease-calm);
+  animation: opd-teal-wash 420ms ease-out;
 }
 
-.opd-status-fade {
-  animation: opd-fade-in 130ms var(--ease-calm);
+.opd-feedback-wash-amber {
+  animation: opd-amber-wash 420ms ease-out;
 }
 
-.opd-dialog-motion {
-  animation: opd-fade-in 140ms var(--ease-calm);
+.opd-collapsible-content[data-state="open"] {
+  animation: opd-collapsible-down 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.opd-collapsible-content[data-state="closed"] {
+  animation: opd-collapsible-up 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.opd-status-dot-pulse {
+  animation: opd-status-pulse 2.2s ease-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .opd-skel,
   .opd-feedback-wash,
-  .opd-status-fade,
-  .opd-dialog-motion {
+  .opd-feedback-wash-amber,
+  .opd-status-dot-pulse,
+  .opd-collapsible-content[data-state="open"],
+  .opd-collapsible-content[data-state="closed"],
+  .animate-in,
+  .animate-out {
     animation: none !important;
+    animation-duration: 0.01ms !important;
   }
 
   * {
-    transition-duration: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .opd-glass-well,
+  .opd-glass-ledger,
+  .opd-glass-rail,
+  .opd-glass-strip,
+  .opd-glass-pill,
+  .opd-glass-dock,
+  .opd-glass-tile,
+  .opd-glass-search,
+  .opd-glass-overlay,
+  .opd-glass-popover,
+  .opd-glass-sheet,
+  .opd-glass-login,
+  .opd-glass-warn {
+    background: var(--bg-surface);
+  }
+
+  .opd-glass-tooltip {
+    background: var(--ink-primary);
+  }
+
+  .opd-scrim {
+    background-color: rgba(11, 22, 34, 0.42);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .opd-glass-well,
+  .opd-glass-ledger,
+  .opd-glass-rail,
+  .opd-glass-strip,
+  .opd-glass-pill,
+  .opd-glass-dock,
+  .opd-glass-tile,
+  .opd-glass-search,
+  .opd-glass-overlay,
+  .opd-glass-popover,
+  .opd-glass-sheet,
+  .opd-glass-login,
+  .opd-glass-thumb {
+    background: var(--bg-surface) !important;
+    background-image: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-color: var(--border-subtle) !important;
+  }
+
+  .opd-rim::before,
+  .opd-login-optics::before,
+  .opd-login-optics::after {
+    display: none !important;
+  }
+
+  .opd-glass-warn {
+    background: var(--status-warn-bg) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .opd-glass-tooltip {
+    background: var(--ink-primary) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .opd-scrim {
+    background-color: rgba(11, 22, 34, 0.45) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .opd-ambient-canvas {
+    background-image: none !important;
+    background-color: var(--bg-canvas) !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .opd-glass-rail,
+  .opd-glass-strip,
+  .opd-glass-pill,
+  .opd-glass-dock,
+  .opd-glass-overlay,
+  .opd-glass-popover,
+  .opd-glass-sheet,
+  .opd-glass-login,
+  .opd-glass-thumb {
+    border-color: var(--border-control) !important;
   }
 }
 
@@ -519,9 +1124,9 @@
   margin: 12mm 12mm 14mm 12mm;
   @bottom-right {
     content: "Page " counter(page) " of " counter(pages);
-    font-family: "IBM Plex Sans", sans-serif;
+    font-family: "Inter", sans-serif;
     font-size: 7.5pt;
-    color: #555555;
+    color: #475569;
   }
 }
 
@@ -554,7 +1159,25 @@
   #root,
   [data-slot="dialog-overlay"],
   [data-slot="dialog-content"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-overlay"],
+  [data-slot="sheet-content"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="select-content"],
+  [data-sonner-toaster],
   .opd-no-print {
+    display: none !important;
+  }
+
+  .opd-ambient-canvas {
+    background: #ffffff !important;
+  }
+
+  .opd-rim::before,
+  .opd-login-optics::before,
+  .opd-login-optics::after {
     display: none !important;
   }
 
@@ -575,6 +1198,17 @@
     color: #000000 !important;
     border: none !important;
     box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  .opd-print-sheet [data-slot="table-container"] {
+    overflow: visible !important;
+  }
+
+  .opd-print-receipt-cols {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) !important;
+    gap: 12pt !important;
   }
 
   .opd-print-report-a4 {
@@ -590,11 +1224,17 @@
     width: 74mm !important;
   }
 
+  .opd-print-receipt-80mm * {
+    color: #000000 !important;
+  }
+
   .opd-print-receipt-a4 {
     page: receipt-a4;
   }
 
-  .opd-print-sheet tr,
+  /* Scope row break protection strictly to data tables, NEVER the outer packet frame tr */
+  .opd-doc-report-body tr,
+  .opd-print-sheet [data-slot="table"] tr,
   .opd-print-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;

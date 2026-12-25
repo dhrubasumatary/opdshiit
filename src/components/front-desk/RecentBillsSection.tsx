@@ -1,6 +1,8 @@
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, ReceiptText } from "lucide-react";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatIstDateTime, formatPaise } from "../../lib/format";
+import { EmptyState } from "../EmptyState";
+import { OrderStageStatus } from "../OrderStageStatus";
 import { Button } from "../ui/button";
 import {
   DropdownMenu,
@@ -12,63 +14,100 @@ import {
 import { Skeleton } from "../ui/skeleton";
 import { StatusDot } from "../ui/status-dot";
 
+export type BillReportSummary = {
+  total: number;
+  signed: number;
+  draft: number;
+  pending: number;
+  pendingSample?: number;
+  sampleCollected?: number;
+  hasOnlyDirectOrders?: boolean;
+  cancelled: number;
+};
+
 export function RecentBillsSection({
   recentBills,
   recentBillsStatus,
+  reportSummaries,
   showAllBills,
   setShowAllBills,
   onLoadMoreBills,
   isOffline,
   onPrint,
+  onPrintSignedReports,
   onCollectDue,
   onRequestCancel,
+  hideHeading = false,
 }: {
   recentBills: Doc<"bills">[];
   recentBillsStatus: string;
+  reportSummaries?: Record<string, BillReportSummary>;
   showAllBills: boolean;
   setShowAllBills: (updater: (v: boolean) => boolean) => void;
   onLoadMoreBills: () => void;
   isOffline: boolean;
   onPrint: (billId: Id<"bills">) => void;
+  onPrintSignedReports?: (labNo: string) => void;
   onCollectDue: (bill: Doc<"bills">) => void;
   onRequestCancel: (bill: Doc<"bills">) => void;
+  hideHeading?: boolean;
 }) {
   const visibleBills = showAllBills ? recentBills : recentBills.slice(0, 3);
 
   return (
-    <section className="space-y-2 border-t border-border pt-5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-secondary-foreground tabular-nums">
-          Recent bills ({recentBills.length}
-          {recentBillsStatus === "CanLoadMore" ? "+" : ""})
-        </h2>
-        {recentBills.length > 3 && (
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            onClick={() => setShowAllBills((v) => !v)}
-          >
-            {showAllBills ? "Show fewer" : "View all"}
-          </Button>
-        )}
-      </div>
+    <section className="space-y-1">
+      {(!hideHeading || recentBills.length > 3) && (
+        <div className="flex items-center justify-between px-0.5 pb-1">
+          {!hideHeading ? (
+            <h2 className="text-xs font-medium text-muted-foreground tabular-nums">
+              Recent bills ({recentBills.length}
+              {recentBillsStatus === "CanLoadMore" ? "+" : ""})
+            </h2>
+          ) : (
+            <span />
+          )}
+          {recentBills.length > 3 && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              onClick={() => setShowAllBills((v) => !v)}
+            >
+              {showAllBills ? "Show fewer" : "View all"}
+            </Button>
+          )}
+        </div>
+      )}
 
-      {recentBillsStatus === "LoadingFirstPage" ? (
-        <Skeleton className="h-12 w-full" />
-      ) : recentBills.length === 0 ? (
-        <p className="py-2 text-sm text-muted-foreground">
-          No previous bills for this patient.
-        </p>
-      ) : (
-        <div className="divide-y divide-border border-y border-border">
-          {visibleBills.map((bill) => {
+      <div className="divide-y divide-border/60 border-t border-border/60">
+        {recentBillsStatus === "LoadingFirstPage" ? (
+          <div className="space-y-3 py-3">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ) : recentBills.length === 0 ? (
+          <EmptyState icon={ReceiptText} title="No bills yet" className="py-6" />
+        ) : (
+          visibleBills.map((bill) => {
             const hasDue = bill.status === "partial" && bill.duePaise > 0;
             const canCancel = bill.status !== "cancelled";
+            const repSummary =
+              bill.labNo && reportSummaries ? reportSummaries[bill.labNo] : undefined;
+            const hasSignedReports = Boolean(
+              repSummary && repSummary.signed > 0 && bill.labNo && onPrintSignedReports
+            );
+            const isOpdOnly = !bill.labNo;
+
+            const primaryAction = hasDue
+              ? "collect"
+              : hasSignedReports
+                ? "reports"
+                : "print";
+
             return (
               <div
                 key={bill._id}
-                className="flex items-center justify-between gap-4 py-2.5 text-sm"
+                className="flex flex-col gap-2 py-2.5 text-sm transition-colors hover:bg-muted/30 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
@@ -80,84 +119,122 @@ export function RecentBillsSection({
                     </span>
                     {bill.status === "cancelled" ? (
                       <StatusDot tone="crit" label="Cancelled" />
-                    ) : bill.status === "partial" ? (
-                      <StatusDot
-                        tone="warn"
-                        label={`Due ${formatPaise(bill.duePaise)}`}
-                      />
+                    ) : hasDue ? (
+                      <span className="whitespace-nowrap text-xs font-medium text-warning tabular-nums">
+                        Due {formatPaise(bill.duePaise)}
+                      </span>
                     ) : (
-                      <StatusDot tone="ok" label="Paid" />
+                      <span className="text-xs text-muted-foreground">Paid</span>
                     )}
                   </div>
-                  <div className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
-                    {formatIstDateTime(bill.createdAt)}
-                    {bill.labNo ? ` · ${bill.labNo}` : ""}
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+                    <span className="whitespace-nowrap">
+                      {formatIstDateTime(bill.createdAt)}
+                      {bill.labNo ? ` · ${bill.labNo}` : ""}
+                    </span>
+                    {bill.status !== "cancelled" && (
+                      <OrderStageStatus
+                        opdOnly={isOpdOnly}
+                        total={repSummary?.total ?? 0}
+                        signed={repSummary?.signed ?? 0}
+                        draft={repSummary?.draft ?? 0}
+                        pendingSample={repSummary?.pendingSample ?? repSummary?.pending ?? 0}
+                        sampleCollected={repSummary?.sampleCollected ?? 0}
+                        hasOnlyDirectOrders={repSummary?.hasOnlyDirectOrders}
+                      />
+                    )}
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onPrint(bill._id)}
-                  >
-                    Print
-                  </Button>
-                  {hasDue && (
+                <div className="flex shrink-0 items-center gap-1">
+                  {primaryAction === "collect" ? (
+                    <Button
+                      type="button"
+                      variant="warning"
+                      size="sm"
+                      disabled={isOffline}
+                      onClick={() => onCollectDue(bill)}
+                    >
+                      Collect due
+                    </Button>
+                  ) : primaryAction === "reports" ? (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={isOffline}
-                      onClick={() => onCollectDue(bill)}
-                      className="border-warning-border bg-warning-bg text-warning hover:bg-warning-hover hover:text-warning"
+                      onClick={() => onPrintSignedReports!(bill.labNo!)}
+                      className="border-success-border bg-success-bg text-success hover:bg-success-bg/80 hover:text-success"
                     >
-                      Collect due
+                      Reports ({repSummary!.signed}/{repSummary!.total})
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onPrint(bill._id)}
+                    >
+                      Print
                     </Button>
                   )}
-                  {canCancel && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={isOffline}
-                          aria-label={`More actions for ${bill.billNo}`}
-                        >
-                          <MoreHorizontal className="size-4" strokeWidth={1.6} />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
+
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={false}
+                        aria-label={`More actions for ${bill.billNo}`}
+                      >
+                        <MoreHorizontal className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {primaryAction !== "print" && (
                         <DropdownMenuItem onSelect={() => onPrint(bill._id)}>
-                          View / print receipt
+                          Print receipt
                         </DropdownMenuItem>
-                        {hasDue && (
-                          <DropdownMenuItem onSelect={() => onCollectDue(bill)}>
-                            Collect due
-                          </DropdownMenuItem>
-                        )}
-                        <DropdownMenuSeparator />
+                      )}
+                      {primaryAction !== "reports" && hasSignedReports && (
                         <DropdownMenuItem
-                          variant="destructive"
-                          onSelect={() => onRequestCancel(bill)}
+                          onSelect={() => onPrintSignedReports!(bill.labNo!)}
                         >
-                          Cancel bill
+                          Print reports ({repSummary!.signed}/{repSummary!.total})
                         </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
+                      )}
+                      {primaryAction !== "collect" && hasDue && (
+                        <DropdownMenuItem
+                          disabled={isOffline}
+                          onSelect={() => onCollectDue(bill)}
+                        >
+                          Collect due
+                        </DropdownMenuItem>
+                      )}
+                      {canCancel && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            disabled={isOffline}
+                            onSelect={() => onRequestCancel(bill)}
+                          >
+                            Cancel bill
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
               </div>
             );
-          })}
-        </div>
-      )}
+          })
+        )}
+      </div>
 
       {showAllBills && recentBillsStatus === "CanLoadMore" && (
-        <Button variant="outline" size="sm" onClick={onLoadMoreBills}>
-          Load more bills
+        <Button variant="ghost" size="sm" onClick={onLoadMoreBills}>
+          Load more
         </Button>
       )}
     </section>

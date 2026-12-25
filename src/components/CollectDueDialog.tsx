@@ -1,19 +1,21 @@
 import { useEffect, useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+import { Loader2 } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import {
   paiseToRupeesInput,
   PAYMENT_MODE_LABELS,
-  PAYMENT_MODES,
   rupeesInputToPaise,
   type PaymentModeValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
 import { formatPaise } from "../lib/format";
 import { createIdempotencyKey } from "../lib/idempotency";
+import { useSession } from "../lib/session";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
   DialogBody,
@@ -26,6 +28,14 @@ import {
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
+import { UpiQrCard } from "./UpiQrCard";
+
+const DUE_PAYMENT_MODES: ReadonlyArray<Exclude<PaymentModeValue, "split">> = [
+  "cash",
+  "upi",
+  "card",
+  "bank",
+];
 
 export function CollectDueDialog({
   bill,
@@ -38,10 +48,17 @@ export function CollectDueDialog({
   onOpenChange: (open: boolean) => void;
   onCollected: (message: string) => void;
 }) {
+  const { canQuery } = useSession();
+  const facility = useQuery(
+    api.facility.get,
+    canQuery && bill !== null ? {} : "skip"
+  );
   const recordDuePayment = useMutation(api.collection.recordDuePayment);
   const [amountInput, setAmountInput] = useState("");
-  const [paymentMode, setPaymentMode] = useState<PaymentModeValue>("cash");
+  const [paymentMode, setPaymentMode] =
+    useState<Exclude<PaymentModeValue, "split">>("cash");
   const [paymentRef, setPaymentRef] = useState("");
+  const [upiConfirmed, setUpiConfirmed] = useState(false);
   const [idemKey, setIdemKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -51,10 +68,17 @@ export function CollectDueDialog({
       setAmountInput(paiseToRupeesInput(bill.duePaise));
       setPaymentMode("cash");
       setPaymentRef("");
+      setUpiConfirmed(false);
       setIdemKey(createIdempotencyKey());
       setError(null);
     }
   }, [bill?._id]);
+
+  const parsedAmountPaise = rupeesInputToPaise(amountInput) ?? 0;
+  const needsUpiConfirm =
+    paymentMode === "upi" &&
+    parsedAmountPaise > 0 &&
+    Boolean(facility?.upiVpa?.trim());
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,6 +99,10 @@ export function CollectDueDialog({
       setError(
         `Amount cannot exceed remaining due (${formatPaise(bill.duePaise)}).`
       );
+      return;
+    }
+    if (needsUpiConfirm && !upiConfirmed) {
+      setError("Confirm UPI receipt before recording payment.");
       return;
     }
 
@@ -142,7 +170,10 @@ export function CollectDueDialog({
                 inputMode="decimal"
                 autoFocus
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onChange={(e) => {
+                  setAmountInput(e.target.value);
+                  setUpiConfirmed(false);
+                }}
                 className="text-right tabular-nums"
                 disabled={submitting || isOffline}
               />
@@ -156,12 +187,14 @@ export function CollectDueDialog({
                 aria-label="Payment mode"
                 value={paymentMode}
                 onValueChange={(next) => {
-                  if (next) setPaymentMode(next as PaymentModeValue);
+                  if (!next) return;
+                  setPaymentMode(next as Exclude<PaymentModeValue, "split">);
+                  setUpiConfirmed(false);
                 }}
                 disabled={submitting || isOffline}
                 className="w-full"
               >
-                {PAYMENT_MODES.map((mode) => (
+                {DUE_PAYMENT_MODES.map((mode) => (
                   <ToggleGroupItem key={mode} value={mode} className="flex-1">
                     {PAYMENT_MODE_LABELS[mode]}
                   </ToggleGroupItem>
@@ -169,14 +202,48 @@ export function CollectDueDialog({
               </ToggleGroup>
             </div>
 
+            {paymentMode === "upi" && parsedAmountPaise > 0 && bill && (
+              <div className="space-y-2.5">
+                <UpiQrCard
+                  vpa={facility?.upiVpa}
+                  payeeName={
+                    facility?.upiPayeeName || facility?.hospitalName || "Clinic"
+                  }
+                  amountPaise={parsedAmountPaise}
+                  note={bill.billNo}
+                  merchantMode={facility?.upiMerchantMode}
+                  mcc={facility?.upiMc}
+                  txnRef={bill.billNo}
+                  compact
+                />
+                {needsUpiConfirm && (
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-accent/60 px-3 py-2.5 text-xs text-foreground">
+                    <Checkbox
+                      checked={upiConfirmed}
+                      onCheckedChange={(checked) => setUpiConfirmed(checked === true)}
+                      disabled={submitting || isOffline}
+                      className="mt-0.5"
+                    />
+                    <span className="tabular-nums">
+                      Confirmed {formatPaise(parsedAmountPaise)} received in UPI app
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
+
             {paymentMode !== "cash" && (
               <div className="space-y-1.5">
-                <Label htmlFor="due-ref">Payment reference</Label>
+                <Label htmlFor="due-ref">
+                  {paymentMode === "upi"
+                    ? "UPI UTR / Ref (optional)"
+                    : "Payment reference (optional)"}
+                </Label>
                 <Input
                   id="due-ref"
                   value={paymentRef}
                   onChange={(e) => setPaymentRef(e.target.value)}
-                  placeholder="UPI ref / transaction ID"
+                  placeholder="Transaction ID"
                   className="tabular-nums"
                   disabled={submitting || isOffline}
                 />
@@ -199,8 +266,16 @@ export function CollectDueDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting || isOffline}>
-              {submitting ? "Recording..." : "Collect due"}
+            <Button
+              type="submit"
+              disabled={submitting || isOffline || (needsUpiConfirm && !upiConfirmed)}
+            >
+              {submitting && <Loader2 className="size-4 animate-spin" />}
+              {submitting
+                ? "Recording..."
+                : needsUpiConfirm
+                  ? "Mark paid"
+                  : "Collect due"}
             </Button>
           </DialogFooter>
         </form>

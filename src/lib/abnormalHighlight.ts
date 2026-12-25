@@ -1,48 +1,57 @@
 export type AbnormalFlag = "low" | "high" | null;
 
 /**
- * Parses a numeric result value, allowing optional Indian commas and trailing unit text
- * (e.g. "25 /hpf", "14.2 g/dL") while rejecting ranges like "2-4 /hpf".
+ * Parses a numeric result value, allowing optional Indian commas, compact units
+ * (e.g. "10.0%", "25 /hpf", "14.2 g/dL"), and strict `<` / `>` prefixes (`>1000`).
+ * Rejects hyphenated ranges like "2-4 /hpf" (handled separately in `isResultAbnormal`).
  */
 export function parseNumericValue(raw: string): number | null {
   const cleaned = raw.trim().replace(/,/g, "");
   if (!cleaned) return null;
   if (/^-?\d+(?:\.\d+)?\s*[–—-]\s*-?\d/.test(cleaned)) return null;
-  const match = /^(-?\d+(?:\.\d+)?)(?:\s+[a-zA-Z%µμ/°^0-9]+)?$/.exec(cleaned);
+  const match = /^(?:[<>≤≥]\s*)?(-?\d+(?:\.\d+)?)(?:\s*[a-zA-Z%µμ/°^0-9]+)?$/.exec(
+    cleaned
+  );
   if (!match) return null;
   const num = Number(match[1]);
   return Number.isFinite(num) ? num : null;
 }
 
+function parseTitreDenominator(raw: string): number | null {
+  const match = /^\s*(?:[<>≤≥]\s*)?1\s*:\s*(\d{1,5})\b/.exec(raw);
+  if (!match) return null;
+  const denom = Number(match[1]);
+  return Number.isFinite(denom) && denom > 0 ? denom : null;
+}
+
 /**
  * Selects the matching gender branch from pipe-separated reference intervals.
- * Supports both prefix ("M: 13.0–17.0 | F: 12.0–15.0") and suffix ("> 40 (M) | > 50 (F)") styles.
+ * Returns null for `gender === "other"` or unspecified when branches are sex-specific,
+ * avoiding silently applying the male interval.
  */
 function selectGenderInterval(
   refText: string,
   gender?: "male" | "female" | "other"
-): string {
+): string | null {
   if (!refText.includes("|")) return refText;
   const parts = refText.split("|").map((p) => p.trim());
+  const isMaleBranch = (p: string) =>
+    /^M\s*[:(]/i.test(p) ||
+    /\(\s*M(?:ale)?\s*\)\s*$/i.test(p) ||
+    /\bMale\s*:/i.test(p);
+  const isFemaleBranch = (p: string) =>
+    /^F\s*[:(]/i.test(p) ||
+    /\(\s*F(?:emale)?\s*\)\s*$/i.test(p) ||
+    /\bFemale\s*:/i.test(p);
+
   if (gender === "male") {
-    const malePart = parts.find(
-      (p) =>
-        /^M\s*[:(]/i.test(p) ||
-        /\(\s*M(?:ale)?\s*\)\s*$/i.test(p) ||
-        /\bMale\s*:/i.test(p)
-    );
-    if (malePart) return malePart;
+    return parts.find(isMaleBranch) ?? null;
   }
   if (gender === "female") {
-    const femalePart = parts.find(
-      (p) =>
-        /^F\s*[:(]/i.test(p) ||
-        /\(\s*F(?:emale)?\s*\)\s*$/i.test(p) ||
-        /\bFemale\s*:/i.test(p)
-    );
-    if (femalePart) return femalePart;
+    return parts.find(isFemaleBranch) ?? null;
   }
-  return parts[0];
+  const hasSexSpecific = parts.some((p) => isMaleBranch(p) || isFemaleBranch(p));
+  return hasSexSpecific ? null : parts[0];
 }
 
 export function isResultAbnormal(
@@ -50,34 +59,97 @@ export function isResultAbnormal(
   refText: string,
   gender?: "male" | "female" | "other"
 ): AbnormalFlag {
-  const value = parseNumericValue(resultText);
-  if (value === null) return null;
+  const branchRaw = selectGenderInterval(refText, gender);
+  if (branchRaw === null) return null;
+  const branch = branchRaw.replace(/,/g, "");
 
-  const branch = selectGenderInterval(refText, gender).replace(/,/g, "");
+  // 1. Titre comparison (e.g. Widal "1:160" vs "< 1:80" or "≤ 1:40").
+  const refTitreMatch = /(<=|>=|<|>|≤|≥|up\s+to)\s*1\s*:\s*(\d{1,5})\b/i.exec(
+    branch
+  );
+  if (refTitreMatch) {
+    const valDenom = parseTitreDenominator(resultText);
+    if (valDenom === null) return null;
+    const op = refTitreMatch[1].toLowerCase().replace(/\s+/g, " ");
+    const refDenom = Number(refTitreMatch[2]);
+    if (op === "<") return valDenom >= refDenom ? "high" : null;
+    if (op === "<=" || op === "≤" || op === "up to") {
+      return valDenom > refDenom ? "high" : null;
+    }
+    if (op === ">") return valDenom <= refDenom ? "low" : null;
+    if (op === ">=" || op === "≥") return valDenom < refDenom ? "low" : null;
+    return null;
+  }
 
-  const rangeMatch =
+  // 2. Numeric range input (e.g. Urine Pus Cells "20-25" vs "0 - 5").
+  const inputRangeMatch =
+    /^\s*(-?\d+(?:\.\d+)?)\s*[–—-]\s*(-?\d+(?:\.\d+)?)(?:\s*[a-zA-Z%µμ/°^0-9]+)?\s*$/.exec(
+      resultText.replace(/,/g, "")
+    );
+  const refRangeMatch =
     /(-?\d+(?:\.\d+)?)\s*[–—-]\s*(-?\d+(?:\.\d+)?)/.exec(branch);
-  if (rangeMatch) {
-    const min = Number(rangeMatch[1]);
-    const max = Number(rangeMatch[2]);
-    if (Number.isFinite(min) && Number.isFinite(max) && min <= max) {
-      if (value < min) return "low";
-      if (value > max) return "high";
+
+  if (inputRangeMatch && refRangeMatch) {
+    const lo = Number(inputRangeMatch[1]);
+    const hi = Number(inputRangeMatch[2]);
+    const min = Number(refRangeMatch[1]);
+    const max = Number(refRangeMatch[2]);
+    if (
+      Number.isFinite(lo) &&
+      Number.isFinite(hi) &&
+      Number.isFinite(min) &&
+      Number.isFinite(max) &&
+      min <= max
+    ) {
+      if (hi > max) return "high";
+      if (lo < min) return "low";
       return null;
     }
   }
 
-  const upperMatch = /(?:<|≤|up\s+to)\s*(-?\d+(?:\.\d+)?)/i.exec(branch);
+  const trimmedResult = resultText.trim().replace(/,/g, "");
+  const value = parseNumericValue(trimmedResult);
+  if (value === null) return null;
+
+  const resIsGt = /^>/.test(trimmedResult);
+  const resIsLt = /^</.test(trimmedResult);
+
+  if (refRangeMatch) {
+    const min = Number(refRangeMatch[1]);
+    const max = Number(refRangeMatch[2]);
+    if (Number.isFinite(min) && Number.isFinite(max) && min <= max) {
+      if (value < min || (resIsLt && value <= min)) return "low";
+      if (value > max || (resIsGt && value >= max)) return "high";
+      return null;
+    }
+  }
+
+  // Strict (<, >) vs inclusive (<=, >=, ≤, ≥, up to) upper threshold.
+  const upperMatch = /(<=|<|≤|up\s+to)\s*(-?\d+(?:\.\d+)?)/i.exec(branch);
   if (upperMatch) {
-    const max = Number(upperMatch[1]);
-    if (Number.isFinite(max) && value > max) return "high";
+    const op = upperMatch[1].toLowerCase().replace(/\s+/g, " ");
+    const max = Number(upperMatch[2]);
+    if (Number.isFinite(max)) {
+      if (op === "<") {
+        if (value >= max) return "high";
+      } else if (value > max || (resIsGt && value >= max)) {
+        return "high";
+      }
+    }
     return null;
   }
 
-  const lowerMatch = /(?:>|≥)\s*(-?\d+(?:\.\d+)?)/.exec(branch);
+  const lowerMatch = /(>=|>|≥)\s*(-?\d+(?:\.\d+)?)/.exec(branch);
   if (lowerMatch) {
-    const min = Number(lowerMatch[1]);
-    if (Number.isFinite(min) && value < min) return "low";
+    const op = lowerMatch[1];
+    const min = Number(lowerMatch[2]);
+    if (Number.isFinite(min)) {
+      if (op === ">") {
+        if (value <= min) return "low";
+      } else if (value < min || (resIsLt && value <= min)) {
+        return "low";
+      }
+    }
     return null;
   }
 
@@ -85,10 +157,8 @@ export function isResultAbnormal(
 }
 
 /**
- * Mutates only `data-abnormal` attributes inside a live DOM container
- * (used in SimpleRichEditor without touching cursor selection or child nodes).
- * Supports both 4-column (`Parameter | Result | Unit | Reference`)
- * and 3-column (`Parameter | Result | Reference`, e.g. Urine R/E) tables.
+ * Mutates only `data-abnormal` attributes inside a live DOM container.
+ * Supports 4-column (`Parameter | Result | Unit | Reference`) and 3-column tables.
  */
 export function updateAbnormalHighlights(
   container: ParentNode | null,
@@ -126,10 +196,6 @@ export function stripEditorVisualAttrs(html: string): string {
   return html.replace(/\s+data-abnormal="[^"]*"/gi, "");
 }
 
-/**
- * Deterministically annotates sanitized HTML for read-only views and A4 print
- * previews so abnormal flags stay consistent without ever storing style attributes.
- */
 export function applyAbnormalHighlightsToHtml(
   sanitizedHtml: string,
   gender?: "male" | "female" | "other"

@@ -1,4 +1,6 @@
-import { formatPaise, getInitials } from "../lib/format";
+import { formatPaise } from "../lib/format";
+import { CopyChip } from "./ActionStateButton";
+import { Avatar } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { StatusDot } from "./ui/status-dot";
 
@@ -12,7 +14,8 @@ export type PatientStripData = {
 };
 
 /**
- * Shared patient identity bar used across Front Desk, Worklist, and Result Entry.
+ * Clean iOS-style frosted patient summary strip that floats smoothly over
+ * scrolling content without trapping inner scrollbars.
  */
 export function PatientStrip({
   patient,
@@ -26,48 +29,38 @@ export function PatientStrip({
   return (
     <section
       aria-label="Active patient summary"
-      className="shrink-0 border-b border-border bg-ledger"
+      className="opd-inset-card flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-2xl px-4 py-3 sm:px-5"
     >
-      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-l-2 border-l-primary px-6 py-2">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-primary">
-            {getInitials(patient.name)}
+      <div className="flex min-w-0 items-center gap-3">
+        <Avatar name={patient.name} fallback="PT" tone="accent" />
+        <div className="min-w-0 space-y-0.5">
+          <div className="truncate text-base font-semibold leading-5 text-foreground">
+            {patient.name}
           </div>
-          <div className="min-w-0">
-            <div className="truncate text-base font-semibold leading-5 text-foreground">
-              {patient.name}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-2 text-xs text-secondary-foreground">
-              <span className="tabular-nums">
-                {patient.ageLabel} · {patient.sex}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span className="whitespace-nowrap tabular-nums">
+              {patient.ageLabel} · {patient.sex}
+            </span>
+            <CopyChip value={patient.uhid} />
+            {patient.mobile && (
+              <span className="whitespace-nowrap tabular-nums">
+                {patient.mobile}
               </span>
-              <span aria-hidden="true" className="text-border-hover">
-                ·
-              </span>
-              <span className="opd-mono whitespace-nowrap">{patient.uhid}</span>
-              {patient.mobile && (
-                <>
-                  <span aria-hidden="true" className="text-border-hover">
-                    ·
-                  </span>
-                  <span className="whitespace-nowrap tabular-nums">
-                    {patient.mobile}
-                  </span>
-                </>
-              )}
-            </div>
+            )}
           </div>
         </div>
+      </div>
 
+      {(patient.duesPaise > 0 || actions) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {patient.duesPaise > 0 ? (
-            onDueClick ? (
+          {patient.duesPaise > 0 &&
+            (onDueClick ? (
               <Button
                 type="button"
-                variant="outline"
+                variant="warning"
                 size="sm"
                 onClick={onDueClick}
-                className="border-warning-border bg-warning-bg text-warning hover:bg-warning-hover hover:text-warning"
+                className="rounded-full"
               >
                 <StatusDot tone="warn" label="" dotOnly />
                 <span className="tabular-nums">
@@ -75,21 +68,14 @@ export function PatientStrip({
                 </span>
               </Button>
             ) : (
-              <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-warning-border bg-warning-bg px-3 text-xs font-medium text-warning tabular-nums">
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-warning-border bg-warning-bg px-3 text-xs font-medium text-warning tabular-nums">
                 <StatusDot tone="warn" label="" dotOnly />
                 Due {formatPaise(patient.duesPaise)}
               </span>
-            )
-          ) : (
-            <StatusDot
-              tone="ok"
-              label="No dues"
-              className="px-1 text-muted-foreground"
-            />
-          )}
+            ))}
           {actions}
         </div>
-      </div>
+      )}
     </section>
   );
 }

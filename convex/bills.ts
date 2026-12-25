@@ -9,17 +9,26 @@ import { applyDailyCounterDelta } from "./lib/counters";
 import { compactDateKey, toIstBusinessDate } from "./lib/dates";
 import { assertNonNegativePaise, computeLineAmounts } from "./lib/money";
 import { formatBillNo, formatLabNo, nextSequence } from "./lib/sequences";
-import { paymentModeValidator, type ServiceDepartment } from "./schema";
+import {
+  breakdownFromPayment,
+  negateBreakdown,
+  resolvePaymentLegsAndBreakdown,
+} from "./lib/payments";
+import {
+  paymentLegValidator,
+  paymentModeValidator,
+  type ServiceDepartment,
+} from "./schema";
 
 const FRONT_DESK_ROLES = ["reception", "admin"] as const;
-const BILL_VIEW_ROLES = ["reception", "lab", "doctor", "admin"] as const;
+const MAX_ORDERS_PER_BILL = 50;
 
 export const getById = query({
   args: {
     billId: v.id("bills"),
   },
   handler: async (ctx, { billId }) => {
-    await requireRole(ctx, BILL_VIEW_ROLES);
+    await requireRole(ctx, FRONT_DESK_ROLES);
     const bill = await ctx.db.get("bills", billId);
     if (bill === null) return null;
     if (bill.createdByName) return bill;
@@ -86,6 +95,7 @@ export const create = mutation({
     remarks: v.optional(v.string()),
     paymentMode: paymentModeValidator,
     paymentRef: v.optional(v.string()),
+    paymentLegs: v.optional(v.array(paymentLegValidator)),
     receivedPaise: v.number(),
     hideDiscountOnPrint: v.optional(v.boolean()),
     packagePrintMode: v.optional(
@@ -106,6 +116,9 @@ export const create = mutation({
       .withIndex("by_idempotencyKey", (q) => q.eq("idempotencyKey", idemKey))
       .unique();
     if (existing !== null) {
+      if (existing.patientId !== args.patientId) {
+        throw new ConvexError("IDEMPOTENCY_KEY_CONFLICT");
+      }
       return {
         billId: existing._id,
         billNo: existing.billNo,
@@ -116,6 +129,9 @@ export const create = mutation({
 
     if (args.items.length === 0) {
       throw new ConvexError("Add at least one test, consult, or package.");
+    }
+    if (args.items.length > 100) {
+      throw new ConvexError("Too many line items on one bill (maximum 100).");
     }
 
     const patient = await ctx.db.get("patients", args.patientId);
@@ -198,8 +214,13 @@ export const create = mutation({
         const includedDocs = await Promise.all(
           pkg.serviceIds.map((sid) => ctx.db.get("services", sid))
         );
+        if (includedDocs.some((doc) => doc === null || !doc.isActive)) {
+          throw new ConvexError(
+            `Package "${pkg.name}" includes an inactive test. Update the package in Admin > Services before billing.`
+          );
+        }
         const presentDocs = includedDocs.filter(
-          (doc): doc is NonNullable<typeof doc> => doc !== null
+          (doc): doc is NonNullable<typeof doc> => doc !== null && doc.isActive
         );
         const includedServices = presentDocs.map((doc) => ({
           code: doc.code,
@@ -241,6 +262,12 @@ export const create = mutation({
       }
     }
 
+    if (orderSpecs.length > MAX_ORDERS_PER_BILL) {
+      throw new ConvexError(
+        `A single bill can include at most ${MAX_ORDERS_PER_BILL} reportable test orders. Split into separate bills.`
+      );
+    }
+
     const billDiscountPaise = assertNonNegativePaise(
       args.billDiscountPaise ?? 0,
       "billDiscountPaise"
@@ -265,6 +292,12 @@ export const create = mutation({
     }
     const duePaise = netPaise - receivedPaise;
     const status = duePaise === 0 ? "paid" : "partial";
+    const { paymentLegs, breakdown: paymentModeBreakdown } =
+      resolvePaymentLegsAndBreakdown(
+        args.paymentMode,
+        receivedPaise,
+        args.paymentLegs
+      );
 
     const now = Date.now();
     const businessDate = toIstBusinessDate(now);
@@ -304,6 +337,7 @@ export const create = mutation({
       duePaise,
       paymentMode: args.paymentMode,
       paymentRef: args.paymentRef?.trim() || undefined,
+      paymentLegs,
       hideDiscountOnPrint: args.hideDiscountOnPrint ?? false,
       packagePrintMode: args.packagePrintMode ?? "summary",
       status,
@@ -367,6 +401,7 @@ export const create = mutation({
       cancelledPaiseDelta: 0,
       paymentMode: args.paymentMode,
       paymentModePaiseDelta: receivedPaise,
+      paymentModeBreakdown,
     });
 
     await recordAuditLog(ctx, {
@@ -417,11 +452,17 @@ export const cancel = mutation({
       throw new ConvexError("BILL_ALREADY_CANCELLED");
     }
 
-    // Check linked orders before mutating anything.
+    // Check linked orders before mutating anything (fail closed if truncated).
     const linkedOrders = await ctx.db
       .query("orders")
       .withIndex("by_billId", (q) => q.eq("billId", billId))
-      .take(100);
+      .take(101);
+
+    if (linkedOrders.length > 100) {
+      throw new ConvexError(
+        "This bill has too many linked orders to cancel automatically. Contact admin."
+      );
+    }
 
     if (linkedOrders.some((order) => order.status === "signed_off")) {
       throw new ConvexError("CANNOT_CANCEL_SIGNED_BILL");
@@ -479,6 +520,13 @@ export const cancel = mutation({
       cancelledPaiseDelta: bill.netPaise,
       paymentMode: bill.paymentMode,
       paymentModePaiseDelta: -bill.receivedPaise,
+      paymentModeBreakdown: negateBreakdown(
+        breakdownFromPayment(
+          bill.paymentMode,
+          bill.receivedPaise,
+          bill.paymentLegs
+        )
+      ),
     });
 
     await recordAuditLog(ctx, {

@@ -1,22 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import { Search } from "lucide-react";
-import { useNavigate } from "react-router";
+import { useMutation } from "convex/react";
+import {
+  CheckCircle2,
+  FlaskConical,
+  Microscope,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useNavigate, useSearchParams } from "react-router";
+import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
-import type { Doc, Id } from "../../convex/_generated/dataModel";
+import type { Id } from "../../convex/_generated/dataModel";
 import {
   DEPARTMENT_LABELS,
   formatGenderShort,
-  ORDER_STATUS_LABELS,
   WORKLIST_DEPARTMENTS,
   type ServiceDepartmentValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
+import { ActionStateButton } from "../components/ActionStateButton";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { DatePickerPopover } from "../components/DatePickerPopover";
+import { EmptyState } from "../components/EmptyState";
 import { useIsOffline } from "../components/OfflineBanner";
-import { Alert, AlertDescription } from "../components/ui/alert";
+import { OrderStageStatus } from "../components/OrderStageStatus";
 import { Button } from "../components/ui/button";
+import { Checkbox } from "../components/ui/checkbox";
 import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "../components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -25,189 +42,122 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { Skeleton } from "../components/ui/skeleton";
+import { ScrollArea } from "../components/ui/scroll-area";
 import { StatusDot } from "../components/ui/status-dot";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import { getIstBusinessDate } from "../lib/format";
+import { DUR, EASE_CLINICAL, SPRING_THUMB } from "../lib/motion";
+import { useSession } from "../lib/session";
+import { shouldIgnoreShortcut } from "../lib/shortcuts";
 import { useIstToday } from "../lib/useIstToday";
+import { useStableQuery } from "../lib/useStableQuery";
 import { cn } from "../lib/utils";
-import { orderStatusTone, ResultEntryWorkspace } from "./ResultEntryPage";
+import { ResultEntryWorkspace } from "./ResultEntryPage";
 
-type BucketKey = "now" | "waiting" | "done";
+type CaseFilterKey = "all" | "to_collect" | "to_sign" | "signed";
+
+const VALID_FILTERS = new Set<string>([
+  "all",
+  "to_collect",
+  "to_sign",
+  "drafts_only",
+  "signed",
+]);
 
 function getYesterdayIst(todayIst: string): string {
   const base = Date.parse(`${todayIst}T00:00:00+05:30`);
   return getIstBusinessDate(base - 24 * 60 * 60 * 1000);
 }
 
-function formatBucketCount(count: number, capped?: boolean): string {
-  return capped ? `${count}+` : String(count);
-}
-
 export function WorklistPage() {
-  const me = useQuery(api.users.me);
+  const { user: me, canQuery } = useSession();
   const isOffline = useIsOffline();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const todayIst = useIstToday();
   const yesterdayIst = useMemo(() => getYesterdayIst(todayIst), [todayIst]);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const pinnedOrderIdRef = useRef<Id<"orders"> | null>(null);
 
   const [businessDate, setBusinessDate] = useState(todayIst);
-  const [bucket, setBucket] = useState<BucketKey>("now");
-  const [bucketInitialized, setBucketInitialized] = useState(false);
+  const [includePriorOpen, setIncludePriorOpen] = useState(false);
+  const [filter, setFilter] = useState<CaseFilterKey>(
+    me.role === "lab" ? "to_collect" : me.role === "doctor" ? "to_sign" : "all"
+  );
+  const [draftsOnly, setDraftsOnly] = useState(false);
+  const [showCancelled, setShowCancelled] = useState(false);
   const [departmentFilter, setDepartmentFilter] = useState<
     "all" | ServiceDepartmentValue
   >("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [selectedLabNo, setSelectedLabNo] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<Id<"orders"> | null>(
     null
   );
   const [editorDirty, setEditorDirty] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
-  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [busyLabNo, setBusyLabNo] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{
-    kind: "success" | "error";
-    text: string;
-    nonce: number;
-  } | null>(null);
+  const autoAdjustedRef = useRef(false);
 
   useEffect(() => {
-    if (!me || bucketInitialized) return;
-    setBucket(me.role === "lab" ? "waiting" : "now");
-    setBucketInitialized(true);
-  }, [me, bucketInitialized]);
+    const filterParam = searchParams.get("filter");
+    if (filterParam && VALID_FILTERS.has(filterParam)) {
+      autoAdjustedRef.current = true;
+      if (filterParam === "drafts_only") {
+        setDraftsOnly(true);
+      } else {
+        setDraftsOnly(false);
+        setFilter(filterParam as CaseFilterKey);
+      }
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
-  const trimmedSearch = searchTerm.trim();
-  const isSearching = trimmedSearch.length >= 2;
   const deptArg = departmentFilter === "all" ? undefined : departmentFilter;
+  const activeFilter = draftsOnly ? "drafts_only" : filter;
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
-  const bucketCounts = useQuery(
-    api.orders.getWorklistCounts,
-    bucketInitialized ? { businessDate, department: deptArg } : "skip"
-  );
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedSearch(searchTerm.trim()), 150);
+    return () => window.clearTimeout(id);
+  }, [searchTerm]);
 
-  const waitingQuery = usePaginatedQuery(
-    api.orders.listWorklist,
-    bucketInitialized && !isSearching && bucket === "waiting"
-      ? { businessDate, department: deptArg, status: "pending_sample" }
-      : "skip",
-    { initialNumItems: 30 }
-  );
-  const collectedQuery = usePaginatedQuery(
-    api.orders.listWorklist,
-    bucketInitialized && !isSearching && bucket === "now"
-      ? { businessDate, department: deptArg, status: "sample_collected" }
-      : "skip",
-    { initialNumItems: 30 }
-  );
-  const draftQuery = usePaginatedQuery(
-    api.orders.listWorklist,
-    bucketInitialized && !isSearching && bucket === "now"
-      ? { businessDate, department: deptArg, status: "draft_entered" }
-      : "skip",
-    { initialNumItems: 30 }
-  );
-  const signedQuery = usePaginatedQuery(
-    api.orders.listWorklist,
-    bucketInitialized && !isSearching && bucket === "done"
-      ? { businessDate, department: deptArg, status: "signed_off" }
-      : "skip",
-    { initialNumItems: 30 }
-  );
-  const cancelledQuery = usePaginatedQuery(
-    api.orders.listWorklist,
-    bucketInitialized && !isSearching && bucket === "done"
-      ? { businessDate, department: deptArg, status: "cancelled" }
-      : "skip",
-    { initialNumItems: 30 }
-  );
-
-  const searchResults = useQuery(
-    api.orders.searchWorklist,
-    bucketInitialized && isSearching
-      ? { term: trimmedSearch, businessDate }
+  const {
+    data,
+    isLoadingInitial,
+    isRefreshing,
+  } = useStableQuery(
+    api.orders.listCases,
+    canQuery
+      ? {
+          businessDate,
+          includePriorOpen,
+          filter: activeFilter,
+          department: deptArg,
+          showCancelled,
+          searchTerm: debouncedSearch.length >= 2 ? debouncedSearch : undefined,
+        }
       : "skip"
   );
 
-  const collectSample = useMutation(api.orders.collectSample);
+  const cases = data?.cases ?? [];
+  const counts = data?.counts;
+  const priorDayOpenCases = data?.priorDayOpenCases ?? 0;
+  const loading = isLoadingInitial;
+  const isSearching = searchTerm.trim().length >= 2;
+
+  useEffect(() => {
+    if (autoAdjustedRef.current || !counts || isSearching || draftsOnly) return;
+    autoAdjustedRef.current = true;
+    if (filter === "to_collect" && counts.toCollect === 0 && counts.all > 0) {
+      setFilter("all");
+    } else if (filter === "to_sign" && counts.toSign === 0 && counts.all > 0) {
+      setFilter("all");
+    }
+  }, [counts, filter, isSearching, draftsOnly]);
+
   const collectLabSamples = useMutation(api.orders.collectLabSamples);
-  const canCollectAll = me?.role === "lab" || me?.role === "admin";
-  const isDoctor = me?.role === "doctor";
-
-  function canStartOrder(order: Doc<"orders">): boolean {
-    if (canCollectAll) return true;
-    return (
-      isDoctor &&
-      (order.department === "radiology" || order.department === "procedure")
-    );
-  }
-
-  const visibleOrders = useMemo(() => {
-    if (isSearching) return searchResults ?? [];
-    if (bucket === "waiting") return waitingQuery.results;
-    if (bucket === "now") {
-      return [...draftQuery.results, ...collectedQuery.results].sort(
-        (a, b) => b.createdAt - a.createdAt
-      );
-    }
-    return [...signedQuery.results, ...cancelledQuery.results].sort(
-      (a, b) => b.createdAt - a.createdAt
-    );
-  }, [
-    isSearching,
-    searchResults,
-    bucket,
-    waitingQuery.results,
-    draftQuery.results,
-    collectedQuery.results,
-    signedQuery.results,
-    cancelledQuery.results,
-  ]);
-
-  const pendingCountByLab = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const order of visibleOrders) {
-      if (order.status === "pending_sample") {
-        map.set(order.labNo, (map.get(order.labNo) ?? 0) + 1);
-      }
-    }
-    return map;
-  }, [visibleOrders]);
-
-  const canLoadMore =
-    !isSearching &&
-    ((bucket === "waiting" && waitingQuery.status === "CanLoadMore") ||
-      (bucket === "now" &&
-        (collectedQuery.status === "CanLoadMore" ||
-          draftQuery.status === "CanLoadMore")) ||
-      (bucket === "done" &&
-        (signedQuery.status === "CanLoadMore" ||
-          cancelledQuery.status === "CanLoadMore")));
-
-  function loadMoreVisible() {
-    if (bucket === "waiting" && waitingQuery.status === "CanLoadMore") {
-      waitingQuery.loadMore(30);
-    } else if (bucket === "now") {
-      if (collectedQuery.status === "CanLoadMore") collectedQuery.loadMore(30);
-      if (draftQuery.status === "CanLoadMore") draftQuery.loadMore(30);
-    } else if (bucket === "done") {
-      if (signedQuery.status === "CanLoadMore") signedQuery.loadMore(30);
-      if (cancelledQuery.status === "CanLoadMore") cancelledQuery.loadMore(30);
-    }
-  }
-
-  const loading =
-    !bucketInitialized ||
-    (isSearching
-      ? searchResults === undefined
-      : bucket === "waiting"
-        ? waitingQuery.status === "LoadingFirstPage"
-        : bucket === "now"
-          ? collectedQuery.status === "LoadingFirstPage" ||
-            draftQuery.status === "LoadingFirstPage"
-          : signedQuery.status === "LoadingFirstPage" ||
-            cancelledQuery.status === "LoadingFirstPage");
+  const canCollectAll = me.role === "lab" || me.role === "admin";
 
   const runWithDiscardGuard = useCallback(
     (action: () => void) => {
@@ -221,71 +171,68 @@ export function WorklistPage() {
   );
 
   useEffect(() => {
-    const pinned = pinnedOrderIdRef.current;
-    if (pinned) {
-      if (visibleOrders.some((o) => o._id === pinned)) {
-        pinnedOrderIdRef.current = null;
-        if (selectedOrderId !== pinned) {
-          setSelectedOrderId(pinned);
-        }
-        return;
-      }
-      if (loading) return;
-      pinnedOrderIdRef.current = null;
-    }
-
-    if (visibleOrders.length === 0) {
+    if (loading || isRefreshing) return;
+    if (cases.length === 0) {
+      setSelectedLabNo(null);
       setSelectedOrderId(null);
       return;
     }
-    if (
-      selectedOrderId &&
-      visibleOrders.some((o) => o._id === selectedOrderId)
-    ) {
+
+    const activeCase = cases.find((c) => c.labNo === selectedLabNo);
+    if (activeCase) {
+      if (
+        !selectedOrderId ||
+        !activeCase.orders.some((o) => o._id === selectedOrderId)
+      ) {
+        const firstActive =
+          activeCase.orders.find((o) => o.status === "draft_entered") ??
+          activeCase.orders.find((o) => o.status === "sample_collected") ??
+          activeCase.orders.find((o) => o.status !== "cancelled") ??
+          activeCase.orders[0];
+        setSelectedOrderId(firstActive._id);
+      }
       return;
     }
-    setSelectedOrderId(visibleOrders[0]._id);
-  }, [visibleOrders, loading, selectedOrderId]);
+
+    const firstCase = cases[0];
+    setSelectedLabNo(firstCase.labNo);
+    const firstOrder =
+      firstCase.orders.find((o) => o.status === "draft_entered") ??
+      firstCase.orders.find((o) => o.status === "sample_collected") ??
+      firstCase.orders.find((o) => o.status !== "cancelled") ??
+      firstCase.orders[0];
+    setSelectedOrderId(firstOrder._id);
+  }, [cases, selectedLabNo, selectedOrderId, loading, isRefreshing]);
 
   const queueNavRef = useRef({
-    visibleOrders,
-    selectedOrderId,
+    cases,
+    selectedLabNo,
     runWithDiscardGuard,
   });
-  queueNavRef.current = { visibleOrders, selectedOrderId, runWithDiscardGuard };
+  queueNavRef.current = { cases, selectedLabNo, runWithDiscardGuard };
 
   useEffect(() => {
-    function focusSearch() {
-      searchInputRef.current?.focus();
-    }
     function handleKey(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      if (event.key === "/" && !shouldIgnoreShortcut(event)) {
         event.preventDefault();
-        focusSearch();
+        searchInputRef.current?.focus();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key !== "j" && key !== "k") return;
+      if (shouldIgnoreShortcut(event) || filterOpen || pendingAction !== null) {
         return;
       }
 
-      const key = event.key.toLowerCase();
-      if (key !== "j" && key !== "k") return;
-
-      const target = event.target as HTMLElement | null;
-      const inEditable =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.tagName === "SELECT" ||
-        Boolean(target?.isContentEditable);
-
-      if (!event.altKey && inEditable) return;
-
       const {
-        visibleOrders: list,
-        selectedOrderId: current,
+        cases: list,
+        selectedLabNo: currentLab,
         runWithDiscardGuard: guard,
       } = queueNavRef.current;
       if (list.length === 0) return;
 
       event.preventDefault();
-      const idx = list.findIndex((o) => o._id === current);
+      const idx = list.findIndex((c) => c.labNo === currentLab);
       const nextIdx =
         key === "j"
           ? idx === -1
@@ -294,402 +241,559 @@ export function WorklistPage() {
           : idx === -1
             ? 0
             : Math.max(0, idx - 1);
-      const targetOrder = list[nextIdx];
-      if (!targetOrder || targetOrder._id === current) return;
-      guard(() => setSelectedOrderId(targetOrder._id));
+      const targetCase = list[nextIdx];
+      if (!targetCase || targetCase.labNo === currentLab) return;
+      const nextOrder =
+        targetCase.orders.find((o) => o.status === "draft_entered") ??
+        targetCase.orders.find((o) => o.status === "sample_collected") ??
+        targetCase.orders.find((o) => o.status !== "cancelled") ??
+        targetCase.orders[0];
+      guard(() => {
+        setSelectedLabNo(targetCase.labNo);
+        setSelectedOrderId(nextOrder._id);
+      });
     }
 
     window.addEventListener("keydown", handleKey);
-    window.addEventListener("opd:focus-search", focusSearch);
-    return () => {
-      window.removeEventListener("keydown", handleKey);
-      window.removeEventListener("opd:focus-search", focusSearch);
-    };
-  }, []);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [filterOpen, pendingAction]);
 
-  async function executeCollectOne(order: Doc<"orders">) {
+  async function handleCollectCase(labNo: string) {
     if (isOffline) return;
-    setNotice(null);
-    setBusyOrderId(order._id);
+    setBusyLabNo(labNo);
     try {
-      await collectSample({
-        orderId: order._id,
-        expectedVersion: order.version,
-      });
-      pinnedOrderIdRef.current = order._id;
-      setSelectedOrderId(order._id);
-      if (bucket === "waiting") {
-        setBucket("now");
+      const res = await collectLabSamples({ labNo });
+      toast.success(
+        `Collected ${res.collectedCount} sample${res.collectedCount === 1 ? "" : "s"} · ${labNo}`
+      );
+      if (filter === "to_collect") {
+        setFilter("all");
       }
-      setNotice({
-        kind: "success",
-        text:
-          order.department === "radiology" || order.department === "procedure"
-            ? `Started ${order.serviceCode} (${order.labNo}).`
-            : `Collected ${order.serviceCode} (${order.labNo}).`,
-        nonce: Date.now(),
-      });
+      setSelectedLabNo(labNo);
     } catch (err) {
-      setNotice({
-        kind: "error",
-        text: extractErrorMessage(err, "Could not collect sample."),
-        nonce: Date.now(),
-      });
-    } finally {
-      setBusyOrderId(null);
-    }
-  }
-
-  async function executeCollectLab(order: Doc<"orders">) {
-    if (isOffline) return;
-    setNotice(null);
-    setBusyLabNo(order.labNo);
-    try {
-      const res = await collectLabSamples({ labNo: order.labNo });
-      pinnedOrderIdRef.current = order._id;
-      setSelectedOrderId(order._id);
-      if (bucket === "waiting") {
-        setBucket("now");
-      }
-      setNotice({
-        kind: "success",
-        text: `Collected ${res.collectedCount} sample${res.collectedCount === 1 ? "" : "s"} for ${order.labNo}.`,
-        nonce: Date.now(),
-      });
-    } catch (err) {
-      setNotice({
-        kind: "error",
-        text: extractErrorMessage(err, "Could not collect samples."),
-        nonce: Date.now(),
-      });
+      toast.error(extractErrorMessage(err, "Could not collect samples."));
     } finally {
       setBusyLabNo(null);
     }
   }
 
-  function nextOrderIdAfter(currentId: Id<"orders"> | null): Id<"orders"> | null {
-    if (!currentId) return null;
-    const candidates = visibleOrders.filter(
-      (o) =>
-        o._id !== currentId &&
-        (o.status === "sample_collected" || o.status === "draft_entered")
-    );
-    return candidates[0]?._id ?? null;
-  }
-
-  const nextAfterSelected = nextOrderIdAfter(selectedOrderId);
+  const nextUnsignedTarget = useMemo(() => {
+    if (!selectedOrderId) return null;
+    const currentCase = cases.find((c) => c.labNo === selectedLabNo);
+    if (currentCase) {
+      const sibling = currentCase.orders.find(
+        (o) =>
+          o._id !== selectedOrderId &&
+          o.status !== "signed_off" &&
+          o.status !== "cancelled"
+      );
+      if (sibling) return { labNo: currentCase.labNo, orderId: sibling._id };
+    }
+    for (const c of cases) {
+      if (c.labNo === selectedLabNo || c.isAllSigned || c.isAllCancelled) continue;
+      const nextOrd = c.orders.find(
+        (o) => o.status !== "signed_off" && o.status !== "cancelled"
+      );
+      if (nextOrd) return { labNo: c.labNo, orderId: nextOrd._id };
+    }
+    return null;
+  }, [cases, selectedLabNo, selectedOrderId, loading, isRefreshing]);
 
   function handleSignedAndNext() {
-    if (nextAfterSelected) {
-      setSelectedOrderId(nextAfterSelected);
+    if (nextUnsignedTarget) {
+      setSelectedLabNo(nextUnsignedTarget.labNo);
+      setSelectedOrderId(nextUnsignedTarget.orderId);
     }
   }
 
-  function handleRowSelect(orderId: Id<"orders">) {
-    if (orderId === selectedOrderId) return;
+  function handleSelectCase(c: (typeof cases)[number]) {
+    const firstOrder =
+      c.orders.find((o) => o.status === "draft_entered") ??
+      c.orders.find((o) => o.status === "sample_collected") ??
+      c.orders.find((o) => o.status !== "cancelled") ??
+      c.orders[0];
     runWithDiscardGuard(() => {
-      setSelectedOrderId(orderId);
+      setSelectedLabNo(c.labNo);
+      setSelectedOrderId(firstOrder._id);
       if (typeof window !== "undefined" && window.innerWidth < 1024) {
-        navigate(`/result-entry?orderId=${orderId}`);
+        navigate(`/result-entry?orderId=${firstOrder._id}`);
       }
     });
   }
 
-  const datePresetValue =
+  const dateLabel =
     businessDate === todayIst
-      ? "today"
+      ? "Today"
       : businessDate === yesterdayIst
-        ? "yesterday"
-        : "";
+        ? "Yesterday"
+        : (() => {
+            try {
+              const dt = new Date(`${businessDate}T12:00:00+05:30`);
+              return new Intl.DateTimeFormat("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                timeZone: "Asia/Kolkata",
+              }).format(dt);
+            } catch {
+              return businessDate;
+            }
+          })();
+
+  const extraFilterCount =
+    (departmentFilter !== "all" ? 1 : 0) +
+    (draftsOnly ? 1 : 0) +
+    (showCancelled ? 1 : 0) +
+    (businessDate !== todayIst ? 1 : 0);
 
   return (
-    <div className="grid grid-cols-1 lg:h-full lg:min-h-0 lg:grid-cols-[320px_minmax(0,1fr)]">
-      <aside className="flex flex-col border-b border-border bg-background lg:min-h-0 lg:border-r lg:border-b-0">
-        <div className="space-y-3 border-b border-border px-4 py-4">
+    <div className="grid grid-cols-1 gap-4 lg:h-full lg:min-h-0 lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[21rem_minmax(0,1fr)]">
+      <aside className="opd-inset-card flex flex-col overflow-hidden rounded-2xl lg:h-full lg:min-h-0">
+        {/* Clean filter header */}
+        <div className="space-y-3 border-b border-glass-divider px-4 py-4">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-xl font-semibold text-foreground">Worklist</h1>
-            <Select
-              value={departmentFilter}
-              disabled={isSearching}
-              onValueChange={(value) => {
-                runWithDiscardGuard(() =>
-                  setDepartmentFilter(value as "all" | ServiceDepartmentValue)
-                );
-              }}
-            >
-              <SelectTrigger
-                className="h-8 w-36 bg-card text-xs"
-                aria-label="Filter by department"
-              >
-                <SelectValue placeholder="All depts" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All depts</SelectItem>
-                {WORKLIST_DEPARTMENTS.map((dept) => (
-                  <SelectItem key={dept} value={dept}>
-                    {DEPARTMENT_LABELS[dept]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex min-w-0 items-baseline gap-2.5">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                Worklist
+              </h1>
+              <span className="text-xs font-medium text-muted-foreground">
+                {dateLabel}
+              </span>
+            </div>
+
+            <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-tour="wl-filter-btn"
+                  aria-label="Filters"
+                  className={cn(
+                    "gap-1.5 rounded-full text-secondary-foreground",
+                    extraFilterCount > 0 && "bg-accent/70 text-primary hover:bg-accent"
+                  )}
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  <span>Filter</span>
+                  {extraFilterCount > 0 && (
+                    <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums">
+                      {extraFilterCount}
+                    </span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-72 space-y-3 p-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Date</Label>
+                  <div className="space-y-1.5">
+                    <ToggleGroup
+                      type="single"
+                      size="sm"
+                      aria-label="Date preset"
+                      value={
+                        businessDate === todayIst
+                          ? "today"
+                          : businessDate === yesterdayIst
+                            ? "yesterday"
+                            : ""
+                      }
+                      disabled={isSearching}
+                      onValueChange={(next) => {
+                        if (!next) return;
+                        const target = next === "today" ? todayIst : yesterdayIst;
+                        if (target === businessDate) return;
+                        runWithDiscardGuard(() => setBusinessDate(target));
+                      }}
+                      className="w-full"
+                    >
+                      <ToggleGroupItem value="today" className="flex-1">
+                        Today
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="yesterday" className="flex-1">
+                        Yesterday
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                    <DatePickerPopover
+                      value={businessDate}
+                      disabled={isSearching}
+                      onChange={(next) => {
+                        if (!next || next === businessDate) return;
+                        runWithDiscardGuard(() => setBusinessDate(next));
+                      }}
+                      ariaLabel="Business date"
+                      className="h-8 w-full px-2.5 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="worklist-dept"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Department
+                  </Label>
+                  <Select
+                    value={departmentFilter}
+                    disabled={isSearching}
+                    onValueChange={(value) => {
+                      runWithDiscardGuard(() =>
+                        setDepartmentFilter(value as "all" | ServiceDepartmentValue)
+                      );
+                    }}
+                  >
+                    <SelectTrigger
+                      id="worklist-dept"
+                      className="bg-card/90 text-xs"
+                    >
+                      <SelectValue placeholder="All departments" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All departments</SelectItem>
+                      {WORKLIST_DEPARTMENTS.map((dept) => (
+                        <SelectItem key={dept} value={dept}>
+                          {DEPARTMENT_LABELS[dept]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2 border-t border-glass-divider pt-2.5 text-xs">
+                  <label className="flex cursor-pointer items-center gap-2 text-foreground">
+                    <Checkbox
+                      checked={draftsOnly}
+                      onCheckedChange={(checked) => setDraftsOnly(checked === true)}
+                    />
+                    Drafts ready ({counts?.draftsOnly ?? 0})
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-foreground">
+                    <Checkbox
+                      checked={showCancelled}
+                      onCheckedChange={(checked) =>
+                        setShowCancelled(checked === true)
+                      }
+                    />
+                    Show cancelled ({counts?.cancelled ?? 0})
+                  </label>
+                </div>
+
+                {extraFilterCount > 0 && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="px-0 text-xs"
+                    onClick={() => {
+                      runWithDiscardGuard(() => {
+                        setBusinessDate(todayIst);
+                        setDepartmentFilter("all");
+                        setDraftsOnly(false);
+                        setShowCancelled(false);
+                      });
+                    }}
+                  >
+                    Reset filters
+                  </Button>
+                )}
+              </PopoverContent>
+            </Popover>
           </div>
 
-          <ToggleGroup
-            type="single"
-            size="sm"
-            aria-label="Worklist bucket"
-            value={bucket}
-            onValueChange={(val) => {
-              if (!val) return;
-              const next = val as BucketKey;
-              if (next === bucket && !isSearching) return;
-              runWithDiscardGuard(() => {
-                setBucket(next);
-                setSearchTerm("");
-              });
-            }}
-            className="w-full"
-          >
-            <ToggleGroupItem value="now" className="flex-1 tabular-nums">
-              <span>Now</span>
-              {bucketCounts && (
-                <span className="text-xs text-muted-foreground">
-                  {formatBucketCount(bucketCounts.now, bucketCounts.nowCapped)}
-                </span>
-              )}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="waiting" className="flex-1 tabular-nums">
-              <span>Waiting</span>
-              {bucketCounts && (
-                <span className="text-xs text-muted-foreground">
-                  {formatBucketCount(
-                    bucketCounts.waiting,
-                    bucketCounts.waitingCapped
-                  )}
-                </span>
-              )}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="done" className="flex-1 tabular-nums">
-              <span>Done</span>
-              {bucketCounts && (
-                <span className="text-xs text-muted-foreground">
-                  {formatBucketCount(bucketCounts.done, bucketCounts.doneCapped)}
-                </span>
-              )}
-            </ToggleGroupItem>
-          </ToggleGroup>
-
           <div className="relative">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-              strokeWidth={1.6}
-            />
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               ref={searchInputRef}
               type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Lab No, UHID, name, or test"
-              aria-label="Search orders by Lab No, UHID, name, or test"
-              className="h-8 bg-card pl-8 text-sm"
+              placeholder="Lab No, UHID, name, test"
+              aria-label="Search cases by Lab No, UHID, name, or test"
+              className="border-transparent bg-muted/60 pl-8 shadow-none focus-visible:border-primary focus-visible:bg-card focus-visible:shadow-glass-xs"
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <ToggleGroup
-              type="single"
-              size="sm"
-              aria-label="Date preset"
-              value={datePresetValue}
-              disabled={isSearching}
-              onValueChange={(next) => {
-                if (!next) return;
-                const target = next === "today" ? todayIst : yesterdayIst;
-                if (target === businessDate) return;
-                runWithDiscardGuard(() => setBusinessDate(target));
-              }}
-            >
-              <ToggleGroupItem value="today">Today</ToggleGroupItem>
-              <ToggleGroupItem value="yesterday">Yesterday</ToggleGroupItem>
-            </ToggleGroup>
-            <Input
-              type="date"
-              value={businessDate}
-              disabled={isSearching}
-              onChange={(e) => {
-                if (!e.target.value || e.target.value === businessDate) return;
-                const next = e.target.value;
-                runWithDiscardGuard(() => setBusinessDate(next));
-              }}
-              aria-label="Business date (IST)"
-              className="ml-auto h-8 w-36 bg-card px-2 text-xs tabular-nums"
-            />
-          </div>
-        </div>
-
-        {notice && (
-          <div className="border-b border-border px-4 py-2">
-            <Alert
-              key={notice.nonce}
-              variant={notice.kind === "error" ? "destructive" : "success"}
-              className="py-1.5 text-xs"
-            >
-              <AlertDescription className="text-xs">
-                {notice.text}
-              </AlertDescription>
-            </Alert>
-          </div>
-        )}
-
-        {/* Queue list scrolls independently on desktop; flows naturally on mobile */}
-        <div className="bg-card lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-          {loading ? (
-            <div className="space-y-2.5 p-4" aria-busy="true">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : visibleOrders.length === 0 ? (
-            <div className="px-5 py-10 text-center text-sm text-muted-foreground">
-              {isSearching
-                ? `No orders matching "${trimmedSearch}".`
-                : bucket === "now"
-                  ? "No collected or draft orders right now."
-                  : bucket === "waiting"
-                    ? "No orders waiting for sample collection."
-                    : "No completed or cancelled orders for this date."}
-            </div>
-          ) : (
-            <ul className="divide-y divide-border">
-              {visibleOrders.map((order) => {
-                const active = order._id === selectedOrderId;
-                const labPendingCount = pendingCountByLab.get(order.labNo) ?? 0;
-                const isBusy =
-                  busyOrderId === order._id || busyLabNo === order.labNo;
-                const showCollect =
-                  order.status === "pending_sample" && canStartOrder(order);
-
-                return (
-                  <li
-                    key={order._id}
-                    className={cn(
-                      "relative flex flex-col gap-1 px-4 py-3 transition-colors duration-150",
-                      active
-                        ? "border-l-2 border-l-primary bg-accent"
-                        : "hover:bg-hover"
-                    )}
-                  >
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => handleRowSelect(order._id)}
-                      className="flex h-auto w-full flex-col items-stretch gap-1 rounded-sm p-0 text-left font-normal hover:bg-transparent"
-                    >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-sm font-medium text-foreground">
-                          {order.patientSnapshot.fullName}
-                          <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
-                            {order.patientSnapshot.ageLabel} ·{" "}
-                            {formatGenderShort(order.patientSnapshot.gender)}
-                          </span>
-                        </span>
-                        <StatusDot
-                          tone={orderStatusTone(order.status)}
-                          label={ORDER_STATUS_LABELS[order.status]}
-                          className="shrink-0"
-                        />
-                      </span>
-
-                      <span className="truncate text-xs text-secondary-foreground">
-                        {order.serviceName}
-                        <span className="opd-mono ml-1.5 text-muted-foreground">
-                          {order.labNo}
-                        </span>
-                      </span>
-                    </Button>
-
-                    {showCollect && (
-                      <div className="flex items-center justify-end gap-2 pt-1">
-                        {canCollectAll && labPendingCount > 1 && (
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            disabled={isOffline || isBusy}
-                            onClick={() => {
-                              if (order._id !== selectedOrderId) {
-                                runWithDiscardGuard(
-                                  () => void executeCollectLab(order)
-                                );
-                              } else {
-                                void executeCollectLab(order);
-                              }
-                            }}
-                          >
-                            All ({labPendingCount})
-                          </Button>
-                        )}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={isOffline || isBusy}
-                          onClick={() => {
-                            if (order._id !== selectedOrderId) {
-                              runWithDiscardGuard(
-                                () => void executeCollectOne(order)
-                              );
-                            } else {
-                              void executeCollectOne(order);
-                            }
-                          }}
-                        >
-                          {busyOrderId === order._id
-                            ? "..."
-                            : order.department === "radiology" ||
-                                order.department === "procedure"
-                              ? "Start"
-                              : "Collect"}
-                        </Button>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-
-          {canLoadMore && (
-            <div className="flex justify-center border-t border-border py-3">
-              <Button variant="outline" size="sm" onClick={loadMoreVisible}>
-                Load more
+          {!isSearching && priorDayOpenCases > 0 && !includePriorOpen && (
+            <div className="flex items-center justify-between rounded-lg bg-warning-bg px-2.5 py-1.5 text-xs text-warning">
+              <span className="tabular-nums">
+                {priorDayOpenCases} open from earlier date{priorDayOpenCases === 1 ? "" : "s"}
+              </span>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto px-0 text-xs text-warning hover:text-warning"
+                onClick={() => {
+                  setIncludePriorOpen(true);
+                  setFilter("all");
+                }}
+              >
+                Show all
               </Button>
             </div>
           )}
+
+          {includePriorOpen && (
+            <div className="flex items-center justify-between rounded-lg bg-accent px-2.5 py-1.5 text-xs text-primary">
+              <span>Showing all open cases</span>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto px-0 text-xs"
+                onClick={() => setIncludePriorOpen(false)}
+              >
+                Today only
+              </Button>
+            </div>
+          )}
+
+          <div className="opd-no-scrollbar max-w-full overflow-x-auto">
+            <ToggleGroup
+              type="single"
+              size="sm"
+              data-tour="wl-status-tabs"
+              aria-label="Worklist filter"
+              value={draftsOnly ? "" : filter}
+              onValueChange={(val) => {
+                if (!val) return;
+                runWithDiscardGuard(() => {
+                  setDraftsOnly(false);
+                  setFilter(val as CaseFilterKey);
+                });
+              }}
+              className="w-full"
+            >
+              <ToggleGroupItem value="all" className="flex-1 px-1.5 tabular-nums">
+                All{counts ? ` ${counts.all}` : ""}
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="to_collect"
+                className="flex-1 px-1.5 tabular-nums"
+              >
+                Collect{counts ? ` ${counts.toCollect}` : ""}
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="to_sign"
+                className="flex-1 px-1.5 tabular-nums"
+              >
+                To sign{counts ? ` ${counts.toSign}` : ""}
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="signed"
+                className="flex-1 px-1.5 tabular-nums"
+              >
+                Done{counts ? ` ${counts.signed}` : ""}
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+        </div>
+
+        <ScrollArea
+          className={cn(
+            "min-h-0 flex-1 transition-opacity duration-150",
+            isRefreshing && "opacity-65"
+          )}
+        >
+          {loading ? (
+            <div className="space-y-3 p-4" aria-busy="true">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : cases.length === 0 ? (
+            <EmptyState
+              icon={
+                isSearching
+                  ? Search
+                  : filter === "signed"
+                    ? CheckCircle2
+                    : FlaskConical
+              }
+              title={
+                isSearching
+                  ? `No match for "${searchTerm.trim()}"`
+                  : counts && counts.all === 0
+                    ? `No cases for ${dateLabel}`
+                    : filter === "to_collect"
+                      ? "All samples collected"
+                      : filter === "signed"
+                        ? "No signed cases"
+                        : "Nothing here"
+              }
+              description={
+                !isSearching && counts && counts.all === 0 && businessDate === todayIst
+                  ? "Orders billed today appear here automatically."
+                  : undefined
+              }
+              action={
+                !isSearching && counts && counts.all > 0 && (filter !== "all" || draftsOnly) ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setDraftsOnly(false);
+                      setFilter("all");
+                    }}
+                  >
+                    Show all ({counts.all})
+                  </Button>
+                ) : !isSearching && counts && counts.all === 0 ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {priorDayOpenCases > 0 && !includePriorOpen && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setIncludePriorOpen(true);
+                          setFilter("all");
+                        }}
+                      >
+                        Open backlog ({priorDayOpenCases})
+                      </Button>
+                    )}
+                    {businessDate === todayIst && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setBusinessDate(yesterdayIst)}
+                      >
+                        View Yesterday
+                      </Button>
+                    )}
+                  </div>
+                ) : undefined
+              }
+            />
+          ) : (
+            <ul className="divide-y divide-border/50">
+              <AnimatePresence initial={false}>
+                {cases.map((c) => {
+                  const active = c.labNo === selectedLabNo;
+                  const hasOnlyDirect = c.orders.every(
+                    (o) =>
+                      o.status === "cancelled" ||
+                      o.department === "radiology" ||
+                      o.department === "procedure"
+                  );
+
+                  return (
+                    <motion.li
+                      key={c.labNo}
+                      layout="position"
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: DUR.micro, ease: EASE_CLINICAL }}
+                      className={cn(
+                        "group relative overflow-hidden px-3.5 py-2.5 transition-colors duration-150",
+                        active ? "bg-accent/70" : "hover:bg-hover/60"
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="worklist-active-bar"
+                          transition={SPRING_THUMB}
+                          aria-hidden="true"
+                          className="absolute inset-y-0 left-0 w-0.5 bg-primary"
+                        />
+                      )}
+
+                      <div className="flex items-start justify-between gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => handleSelectCase(c)}
+                          className="flex h-auto min-w-0 flex-1 flex-col items-stretch gap-1 rounded-sm p-0 text-left font-normal hover:bg-transparent"
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="truncate text-sm font-medium text-foreground">
+                              {c.patientSnapshot.fullName}
+                            </span>
+                            <span className="opd-mono shrink-0 text-xs text-muted-foreground">
+                              {c.labNo.replace(/^LAB-\d{8}-/, "#")}
+                            </span>
+                          </span>
+
+                          <span className="flex items-center justify-between gap-2 text-xs">
+                            <span className="truncate text-muted-foreground tabular-nums">
+                              {c.patientSnapshot.ageLabel} ·{" "}
+                              {formatGenderShort(c.patientSnapshot.gender)} ·{" "}
+                              {c.orders
+                                .map((o) => o.serviceCode)
+                                .slice(0, 2)
+                                .join(", ")}
+                              {c.orders.length > 2 ? ` +${c.orders.length - 2}` : ""}
+                            </span>
+                            {c.isAllCancelled ? (
+                              <StatusDot tone="crit" label="Cancelled" />
+                            ) : (
+                              <OrderStageStatus
+                                total={c.totalActive}
+                                pendingSample={c.pendingCount}
+                                sampleCollected={c.collectedCount}
+                                draft={c.draftCount}
+                                signed={c.signedCount}
+                                hasOnlyDirectOrders={hasOnlyDirect}
+                              />
+                            )}
+                          </span>
+                        </Button>
+                      </div>
+
+                      {canCollectAll && c.pendingCount > 0 && !c.isAllCancelled && (
+                        <div className="mt-1.5 flex justify-end">
+                          <ActionStateButton
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-tour="wl-collect-btn"
+                            state={busyLabNo === c.labNo ? "loading" : "idle"}
+                            idleIcon={FlaskConical}
+                            loadingLabel="Saving"
+                            disabled={isOffline}
+                            onClick={() => void handleCollectCase(c.labNo)}
+                          >
+                            Collect ({c.pendingCount})
+                          </ActionStateButton>
+                        </div>
+                      )}
+                    </motion.li>
+                  );
+                })}
+              </AnimatePresence>
+            </ul>
+          )}
+        </ScrollArea>
+        <div className="hidden h-8 shrink-0 items-center justify-between border-t border-glass-divider px-3.5 text-xs text-muted-foreground tabular-nums lg:flex">
+          <span>{cases.length} cases</span>
+          <span>J/K to move</span>
         </div>
       </aside>
 
-      <section className="hidden min-h-0 min-w-0 flex-col bg-card lg:flex">
+      <section className="hidden min-h-0 min-w-0 flex-col lg:flex lg:h-full">
         {selectedOrderId ? (
           <ResultEntryWorkspace
+            key={selectedOrderId}
             orderId={selectedOrderId}
             embedded
             onSelectOrder={(nextId) => setSelectedOrderId(nextId)}
-            hasNextOrder={Boolean(nextAfterSelected)}
+            hasNextOrder={Boolean(nextUnsignedTarget)}
             onSignedAndNext={handleSignedAndNext}
             onDirtyChange={setEditorDirty}
           />
         ) : (
-          <div className="flex flex-1 items-center justify-center p-10 text-center text-sm text-muted-foreground">
-            Select an order on the left to enter results or sign off.
+          <div className="flex flex-1 items-center justify-center p-10">
+            <EmptyState icon={Microscope} title="Select a case" />
           </div>
         )}
       </section>
 
       <ConfirmDialog
         open={pendingAction !== null}
-        title="Discard unsaved changes?"
-        description="You have unsaved report edits. Switching away will discard them."
+        title="Discard edits?"
+        description="Unsaved changes will be lost."
         confirmLabel="Discard"
         cancelLabel="Stay"
         destructive

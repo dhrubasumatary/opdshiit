@@ -10,6 +10,14 @@ export const userRoleValidator = v.union(
 
 export type UserRole = "admin" | "reception" | "lab" | "doctor";
 
+export const workflowModeValidator = v.union(
+  v.literal("full_hospital"),
+  v.literal("doctor_led_lab"),
+  v.literal("opd_only")
+);
+
+export type WorkflowMode = "full_hospital" | "doctor_led_lab" | "opd_only";
+
 export const patientGenderValidator = v.union(
   v.literal("male"),
   v.literal("female"),
@@ -27,6 +35,27 @@ export const paymentModeValidator = v.union(
 );
 
 export type PaymentMode = "cash" | "upi" | "card" | "bank" | "split";
+
+export const paymentLegModeValidator = v.union(
+  v.literal("cash"),
+  v.literal("upi"),
+  v.literal("card"),
+  v.literal("bank")
+);
+
+export type PaymentLegMode = "cash" | "upi" | "card" | "bank";
+
+export const paymentLegValidator = v.object({
+  mode: paymentLegModeValidator,
+  amountPaise: v.number(),
+  ref: v.optional(v.string()),
+});
+
+export type PaymentLeg = {
+  mode: PaymentLegMode;
+  amountPaise: number;
+  ref?: string;
+};
 
 export const serviceDepartmentValidator = v.union(
   v.literal("opd"),
@@ -232,6 +261,7 @@ export default defineSchema({
     duePaise: v.number(),
     paymentMode: paymentModeValidator,
     paymentRef: v.optional(v.string()),
+    paymentLegs: v.optional(v.array(paymentLegValidator)),
     hideDiscountOnPrint: v.boolean(),
     packagePrintMode: v.union(v.literal("summary"), v.literal("itemized")),
     status: v.union(
@@ -291,6 +321,7 @@ export default defineSchema({
     amountPaise: v.number(), // Positive integer paise
     paymentMode: paymentModeValidator,
     paymentRef: v.optional(v.string()),
+    paymentLegs: v.optional(v.array(paymentLegValidator)),
     idempotencyKey: v.string(),
     collectedBy: v.id("users"),
     collectedByName: v.string(),
@@ -344,6 +375,7 @@ export default defineSchema({
       "status",
       "createdAt",
     ])
+    .index("by_status_businessDate", ["status", "businessDate"])
     .index("by_patient_createdAt", ["patientId", "createdAt"]),
 
   // ---- Step 5: Report Templates & Immutable Report Versions ----
@@ -370,6 +402,7 @@ export default defineSchema({
     amendmentReason: v.optional(v.string()),
     templateCode: v.optional(v.string()),
     contentHtml: v.string(),
+    unverifiedOcrRowIds: v.optional(v.array(v.string())),
     enteredBy: v.id("users"),
     enteredByName: v.string(),
     enteredAt: v.number(),
@@ -379,6 +412,21 @@ export default defineSchema({
     signedOffRegistrationNo: v.optional(v.string()),
     signedOffAt: v.optional(v.number()),
   }).index("by_order_version", ["orderId", "versionNumber"]),
+
+  // ---- Phase D: Offline Analyzer PDF / Photo Attachments ----
+  caseAttachments: defineTable({
+    labNo: v.string(),
+    patientId: v.id("patients"),
+    storageId: v.id("_storage"),
+    fileName: v.string(),
+    mimeType: v.string(),
+    sizeBytes: v.number(),
+    uploadedBy: v.id("users"),
+    uploadedByName: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_labNo", ["labNo", "createdAt"])
+    .index("by_storageId", ["storageId"]),
 
   // ---- Phase B: Configurable Hospital Branding & Print Defaults ----
   facilitySettings: defineTable({
@@ -408,6 +456,11 @@ export default defineSchema({
     ),
     preprintedTopMarginMm: v.number(),
     pcpndtDeclaration: v.optional(v.string()),
+    workflowMode: v.optional(workflowModeValidator),
+    upiVpa: v.optional(v.string()),
+    upiPayeeName: v.optional(v.string()),
+    upiMerchantMode: v.optional(v.boolean()),
+    upiMc: v.optional(v.string()),
     updatedBy: v.optional(v.id("users")),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),

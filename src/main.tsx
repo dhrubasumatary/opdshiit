@@ -2,15 +2,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConvexReactClient } from "convex/react";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { MotionConfig } from "motion/react";
 import { BrowserRouter } from "react-router";
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-sans/700.css";
+import { Toaster } from "sonner";
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import { api } from "../convex/_generated/api";
 import App from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined;
@@ -33,9 +36,21 @@ createRoot(document.getElementById("root")!).render(
         isAuthenticated: api.auth.isAuthenticated,
       }}
     >
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <MotionConfig reducedMotion="user">
+        <BrowserRouter>
+          <ErrorBoundary fallbackTitle="OPD Desk hit an unexpected error">
+            <App />
+          </ErrorBoundary>
+          <Toaster
+            position="bottom-right"
+            richColors
+            closeButton
+            toastOptions={{
+              className: "rounded-xl border-glass-divider font-sans text-sm",
+            }}
+          />
+        </BrowserRouter>
+      </MotionConfig>
     </ConvexAuthProvider>
   </StrictMode>
 );

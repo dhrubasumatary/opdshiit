@@ -144,7 +144,7 @@ describe("Step 3 services, packages, billing, and cancellation", () => {
         receivedPaise: -100,
         idempotencyKey: "bad-neg",
       })
-    ).rejects.toThrow(/non-negative integer/);
+    ).rejects.toThrow(/valid non-negative amount/);
 
     await expect(
       reception.mutation(api.bills.create, {
@@ -154,7 +154,7 @@ describe("Step 3 services, packages, billing, and cancellation", () => {
         receivedPaise: 100.5,
         idempotencyKey: "bad-float",
       })
-    ).rejects.toThrow(/non-negative integer/);
+    ).rejects.toThrow(/valid non-negative amount/);
 
     // Rejects discount > 0 without approver.
     await expect(

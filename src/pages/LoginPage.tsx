@@ -1,18 +1,23 @@
 import { useEffect, useState } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useSignInWithUsernamePassword } from "@convex-dev/auth/methods/username-password/react";
-import { useNavigate } from "react-router";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { motion } from "motion/react";
+import { useNavigate, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import {
   getHomeRouteForRole,
   MIN_PASSWORD_LENGTH,
   normalizeAppUsername,
 } from "../../convex/lib/constants";
+import { useBootContext } from "../components/BootSequence";
+import { BrandMark } from "../components/BrandMark";
 import { OfflineBanner, useIsOffline } from "../components/OfflineBanner";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { DUR, EASE_OPTICAL } from "../lib/motion";
 
 function mapSignInError(
   userError:
@@ -29,14 +34,14 @@ function mapSignInError(
     case "INVALID_CREDENTIALS":
       return "Invalid username or password.";
     case "PASSWORD_TOO_SHORT":
-      return `Password must be at least ${userError.minimumLength} characters.`;
+      return `Minimum ${userError.minimumLength} characters.`;
     case "PASSWORD_TOO_LONG":
-      return `Password must be ${userError.maximumLength} characters or fewer.`;
+      return `Maximum ${userError.maximumLength} characters.`;
     case "PASSWORD_HAS_SURROUNDING_WHITESPACE":
-      return "Password cannot start or end with spaces.";
+      return "Remove leading or trailing spaces.";
     case "RATE_LIMITED": {
       const seconds = Math.max(1, Math.ceil(userError.retryAfterMs / 1000));
-      return `Too many attempts. Wait ${seconds} seconds and try again.`;
+      return `Wait ${seconds}s and try again.`;
     }
     case "OTHER_ERROR": {
       const detail =
@@ -44,9 +49,9 @@ function mapSignInError(
           ? userError.cause.message
           : String(userError.cause ?? "");
       if (detail.includes("ACCOUNT_INACTIVE")) {
-        return "This account is deactivated. Contact an administrator.";
+        return "Account deactivated.";
       }
-      return "Could not sign in. Please try again.";
+      return "Sign-in failed.";
     }
   }
 }
@@ -55,12 +60,24 @@ export function LoginPage() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
   const { signIn, pending } = useSignInWithUsernamePassword(api.auth);
+  const { didBoot } = useBootContext();
   const isOffline = useIsOffline();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const prefillUsername = searchParams.get("username") ?? "";
 
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(prefillUsername);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (prefillUsername) {
+      setUsername(prefillUsername);
+      setPassword("");
+      setError(null);
+    }
+  }, [prefillUsername]);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated && me) {
@@ -73,17 +90,17 @@ export function LoginPage() {
     setError(null);
 
     if (isOffline) {
-      setError("Offline — cannot sign in until connection returns.");
+      setError("Offline.");
       return;
     }
 
     const normalizedUsername = normalizeAppUsername(username);
     if (!normalizedUsername) {
-      setError("Enter your username.");
+      setError("Enter username.");
       return;
     }
     if (password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+      setError(`Minimum ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
 
@@ -97,43 +114,34 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-card">
-      <OfflineBanner message="Offline — cannot sign in until connection returns." />
+    <div className="opd-ambient-canvas opd-login-optics flex min-h-dvh flex-col">
+      <OfflineBanner message="Offline — sign in paused until connected." />
 
-      <div className="grid flex-1 lg:grid-cols-12">
-        <div className="flex flex-col justify-between bg-card px-6 py-8 sm:px-12 lg:col-span-5 lg:px-14">
-          <div className="flex items-center gap-2.5">
-            <div
-              aria-hidden="true"
-              className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                className="size-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              >
-                <path d="M8 3v10M3 8h10" />
-              </svg>
-            </div>
-            <span className="text-base font-semibold tracking-tight text-foreground">
-              OPD Desk
-            </span>
-          </div>
-
-          <div className="mx-auto w-full max-w-sm py-12">
-            <div className="space-y-1.5 pb-6">
+      <main className="flex flex-1 flex-col items-center justify-center px-4 py-12">
+        <motion.div
+          initial={didBoot ? false : { opacity: 0, y: 12, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: DUR.enter, ease: EASE_OPTICAL }}
+          className="w-full max-w-sm space-y-7"
+        >
+          <div className="flex flex-col items-center gap-3.5 text-center">
+            <BrandMark size="lg" />
+            <div className="space-y-1">
               <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                Sign in to OPD Desk
+                OPD Desk
               </h1>
               <p className="text-sm text-muted-foreground">
-                Enter your staff credentials to continue your shift.
+                Outpatient &amp; Diagnostics
               </p>
             </div>
+          </div>
 
-            <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+          <div className="opd-glass-login opd-rim-strong rounded-3xl p-7">
+            <form
+              className="relative z-10 space-y-4"
+              onSubmit={handleSubmit}
+              noValidate
+            >
               <div className="space-y-1.5">
                 <Label htmlFor="login-username">Username</Label>
                 <Input
@@ -141,27 +149,50 @@ export function LoginPage() {
                   name="username"
                   type="text"
                   autoComplete="username"
-                  autoFocus
+                  autoFocus={!prefillUsername}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   disabled={pending || isOffline}
-                  className="h-10"
-                  placeholder="Enter username"
+                  className="bg-card/80"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="login-password">Password</Label>
-                <Input
-                  id="login-password"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  disabled={pending || isOffline}
-                  className="h-10"
-                />
+                <div className="relative">
+                  <Input
+                    id="login-password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    autoFocus={Boolean(prefillUsername)}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    disabled={pending || isOffline}
+                    className="bg-card/80 pr-10"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setShowPassword((v) => !v)}
+                    disabled={pending || isOffline}
+                    aria-pressed={showPassword}
+                    aria-controls="login-password"
+                    aria-label={
+                      showPassword
+                        ? "Mask input characters"
+                        : "Reveal input characters"
+                    }
+                    className="absolute top-1 right-1 text-muted-foreground hover:bg-transparent hover:text-foreground"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                  </Button>
+                </div>
               </div>
 
               {error && (
@@ -176,34 +207,13 @@ export function LoginPage() {
                 className="w-full"
                 disabled={pending || isOffline}
               >
+                {pending && <Loader2 className="size-4 animate-spin" />}
                 {pending ? "Signing in..." : "Sign in"}
               </Button>
             </form>
           </div>
-
-          <div className="text-xs text-muted-foreground">
-            Outpatient registration, billing, lab triage &amp; reporting
-          </div>
-        </div>
-
-        <div className="opd-login-texture relative hidden flex-col justify-between overflow-hidden bg-primary p-14 text-primary-foreground lg:col-span-7 lg:flex">
-          <div className="flex items-center justify-between text-xs tracking-wider text-primary-foreground/75">
-            <span className="opd-mono">OPD &amp; DIAGNOSTICS</span>
-            <span className="opd-mono">IST</span>
-          </div>
-
-          <div className="max-w-md space-y-5">
-            <div aria-hidden="true" className="h-px w-12 bg-primary-foreground/35" />
-            <h2 className="text-2xl font-medium tracking-tight text-primary-foreground">
-              Outpatient registration, billing, lab triage, and sign-off in one calm desk.
-            </h2>
-          </div>
-
-          <div className="text-xs text-primary-foreground/70">
-            Role-based access · Audit-logged sign-off
-          </div>
-        </div>
-      </div>
+        </motion.div>
+      </main>
     </div>
   );
 }

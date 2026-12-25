@@ -1,12 +1,25 @@
 import { useState } from "react";
 import { useConvex, usePaginatedQuery, useQuery } from "convex/react";
-import { Download } from "lucide-react";
+import {
+  CheckCircle2,
+  Download,
+  IndianRupee,
+  ReceiptText,
+} from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { PAYMENT_MODE_LABELS, PAYMENT_MODES } from "../../convex/lib/constants";
+import {
+  PAYMENT_MODE_LABELS,
+  PAYMENT_MODES,
+  stripRoleSuffix,
+  type PaymentModeValue,
+} from "../../convex/lib/constants";
+import { ActionStateButton } from "../components/ActionStateButton";
 import { CollectDueDialog } from "../components/CollectDueDialog";
+import { DatePickerPopover } from "../components/DatePickerPopover";
+import { EmptyState } from "../components/EmptyState";
+import { RupeeDisplay } from "../components/RupeeDisplay";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { Skeleton } from "../components/ui/skeleton";
 import { StatusDot } from "../components/ui/status-dot";
 import {
@@ -17,15 +30,36 @@ import {
   TableHeader,
   TableRow,
 } from "../components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import {
   formatIstDateTime,
   formatPaise,
   getIstBusinessDate,
 } from "../lib/format";
+import { useActionFeedback } from "../lib/motion";
+import { useSession } from "../lib/session";
 import { useIstToday } from "../lib/useIstToday";
 import { cn } from "../lib/utils";
+
+type BillWithModes = Doc<"bills"> & {
+  effectiveModes?: PaymentModeValue[];
+};
+
+const MODE_BAR_COLOR: Record<PaymentModeValue, string> = {
+  cash: "bg-primary",
+  upi: "bg-dept-rad",
+  card: "bg-dept-pkg",
+  bank: "bg-dept-proc",
+  split: "bg-muted-foreground",
+};
+
+function formatEffectiveModes(bill: BillWithModes): string {
+  const modes =
+    bill.effectiveModes && bill.effectiveModes.length > 0
+      ? bill.effectiveModes
+      : [bill.paymentMode];
+  return modes.map((m) => PAYMENT_MODE_LABELS[m]).join(" + ");
+}
 
 function getYesterdayIst(todayIst: string): string {
   const base = Date.parse(`${todayIst}T00:00:00+05:30`);
@@ -46,6 +80,7 @@ export function AdminDailyCollectionTab({
   onNotice: (kind: "success" | "error", text: string) => void;
 }) {
   const convex = useConvex();
+  const { canQuery } = useSession();
   const todayIst = useIstToday();
   const yesterdayIst = getYesterdayIst(todayIst);
 
@@ -55,8 +90,12 @@ export function AdminDailyCollectionTab({
   >("all");
   const [collectTarget, setCollectTarget] = useState<Doc<"bills"> | null>(null);
   const [exporting, setExporting] = useState(false);
+  const exportFeedback = useActionFeedback();
 
-  const summary = useQuery(api.collection.getDailySummary, { businessDate });
+  const summary = useQuery(
+    api.collection.getDailySummary,
+    canQuery && ledgerTab !== "pending_dues" ? { businessDate } : "skip"
+  );
 
   const {
     results: allBills,
@@ -64,7 +103,7 @@ export function AdminDailyCollectionTab({
     loadMore: loadMoreAllBills,
   } = usePaginatedQuery(
     api.collection.listDailyBills,
-    ledgerTab === "all" ? { businessDate } : "skip",
+    canQuery && ledgerTab === "all" ? { businessDate } : "skip",
     { initialNumItems: 25 }
   );
 
@@ -74,7 +113,9 @@ export function AdminDailyCollectionTab({
     loadMore: loadMoreDiscounted,
   } = usePaginatedQuery(
     api.collection.listDailyBills,
-    ledgerTab === "discounts" ? { businessDate, discountedOnly: true } : "skip",
+    canQuery && ledgerTab === "discounts"
+      ? { businessDate, discountedOnly: true }
+      : "skip",
     { initialNumItems: 25 }
   );
 
@@ -84,7 +125,7 @@ export function AdminDailyCollectionTab({
     loadMore: loadMoreDuePayments,
   } = usePaginatedQuery(
     api.collection.listDailyDuePayments,
-    ledgerTab === "due_payments" ? { businessDate } : "skip",
+    canQuery && ledgerTab === "due_payments" ? { businessDate } : "skip",
     { initialNumItems: 25 }
   );
 
@@ -94,7 +135,7 @@ export function AdminDailyCollectionTab({
     loadMore: loadMorePendingDues,
   } = usePaginatedQuery(
     api.collection.listPendingDues,
-    ledgerTab === "pending_dues" ? {} : "skip",
+    canQuery && ledgerTab === "pending_dues" ? {} : "skip",
     { initialNumItems: 25 }
   );
 
@@ -160,12 +201,20 @@ export function AdminDailyCollectionTab({
       URL.revokeObjectURL(url);
 
       if (truncated) {
+        exportFeedback.flashError();
         onNotice(
           "error",
-          `Exported first 500 rows for ${businessDate} (day has more than 500 bills).`
+          `Exported first 500 rows for ${businessDate}.`
+        );
+      } else {
+        exportFeedback.flashSuccess();
+        onNotice(
+          "success",
+          `Exported ${rows.length} row${rows.length === 1 ? "" : "s"}.`
         );
       }
     } catch {
+      exportFeedback.flashError();
       onNotice("error", "Could not export CSV.");
     } finally {
       setExporting(false);
@@ -185,13 +234,15 @@ export function AdminDailyCollectionTab({
         ? "yesterday"
         : "";
 
+  const modeTotal = summary
+    ? PAYMENT_MODES.reduce((sum, m) => sum + summary.byPaymentMode[m], 0)
+    : 0;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {ledgerTab === "pending_dues" ? (
-          <p className="text-sm text-secondary-foreground">
-            Showing all unpaid partial bills across all dates (oldest first).
-          </p>
+          <div className="text-xs text-muted-foreground">All dates · oldest first</div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <ToggleGroup
@@ -207,149 +258,183 @@ export function AdminDailyCollectionTab({
               <ToggleGroupItem value="today">Today</ToggleGroupItem>
               <ToggleGroupItem value="yesterday">Yesterday</ToggleGroupItem>
             </ToggleGroup>
-            <Input
-              type="date"
+            <DatePickerPopover
               value={businessDate}
-              onChange={(e) => {
-                if (e.target.value) setBusinessDate(e.target.value);
+              onChange={(next) => {
+                if (next) setBusinessDate(next);
               }}
-              aria-label="Collection date (IST)"
-              className="h-8 w-40 text-sm tabular-nums"
+              ariaLabel="Collection date"
+              className="h-7 px-2.5 text-xs"
             />
           </div>
         )}
-
-        {(ledgerTab === "all" || ledgerTab === "discounts") && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!canExport}
-            onClick={() => void exportCsv()}
-          >
-            <Download className="size-3.5" strokeWidth={1.6} />
-            {exporting ? "Exporting..." : "Export CSV"}
-          </Button>
-        )}
       </div>
 
-      {/* Unified KPI summary + inline mode split (no redundant 1-row table) */}
-      <section className="divide-y divide-border border-y border-border bg-ledger">
-        {summary === undefined ? (
-          <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-3 lg:grid-cols-6">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-10 w-full" />
-            ))}
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
-              <SummaryCell
-                label="Gross billed"
-                value={formatPaise(summary.grossPaise)}
-                sub={`${summary.billCount} bill${summary.billCount === 1 ? "" : "s"}`}
-              />
-              <SummaryCell
-                label="Discounts"
-                value={formatPaise(summary.discountPaise)}
-              />
-              <SummaryCell
-                label="Net billed"
-                value={formatPaise(summary.netPaise)}
-              />
-              <SummaryCell
-                label="Collected today"
-                value={formatPaise(summary.totalCollectedPaise)}
-                sub={
-                  <span className="flex flex-col leading-4">
-                    <span className="whitespace-nowrap">
-                      {formatPaise(summary.collectedPaise)} new
+      {/* Single hero Collected figure + quiet inline stats (no 6 rainbow boxes) */}
+      {ledgerTab !== "pending_dues" && (
+        <section className="space-y-4">
+          {summary === undefined ? (
+            <div className="space-y-3">
+              <Skeleton className="h-12 w-56" />
+              <Skeleton className="h-2.5 w-full rounded-full" />
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    Collected
+                  </div>
+                  <RupeeDisplay
+                    paise={summary.totalCollectedPaise}
+                    animate
+                    className="text-3xl font-semibold tracking-tight text-foreground"
+                  />
+                  <div className="text-xs text-muted-foreground tabular-nums">
+                    {summary.oldDuesCollectedPaise > 0
+                      ? `${formatPaise(summary.collectedPaise)} from bill date · ${formatPaise(summary.oldDuesCollectedPaise)} prior dues`
+                      : "From bill date"}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-7 gap-y-2.5 sm:flex sm:flex-wrap sm:items-end">
+                  <QuietStat label="Net" paise={summary.netPaise} />
+                  <QuietStat label="Discounts" paise={summary.discountPaise} />
+                  <QuietStat
+                    label="Due"
+                    paise={summary.duePaise}
+                    tone={summary.duePaise > 0 ? "warn" : "muted"}
+                  />
+                  <QuietStat
+                    label="Cancelled"
+                    paise={summary.cancelledPaise}
+                    tone={summary.cancelledCount > 0 ? "crit" : "muted"}
+                  />
+                  <div className="space-y-0.5 tabular-nums">
+                    <div className="text-xs text-muted-foreground">Bills</div>
+                    <div className="text-sm font-semibold text-foreground">
+                      {summary.billCount}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted/80">
+                  {modeTotal > 0 &&
+                    PAYMENT_MODES.map((mode) => {
+                      const val = summary.byPaymentMode[mode];
+                      if (val <= 0) return null;
+                      const pct = (val / modeTotal) * 100;
+                      return (
+                        <div
+                          key={mode}
+                          style={{ width: `${pct}%` }}
+                          title={`${PAYMENT_MODE_LABELS[mode]}: ${formatPaise(val)}`}
+                          className={cn(
+                            "h-full transition-[width] duration-300",
+                            MODE_BAR_COLOR[mode]
+                          )}
+                        />
+                      );
+                    })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs tabular-nums">
+                  {PAYMENT_MODES.filter(
+                    (mode) => mode !== "split" || summary.byPaymentMode.split > 0
+                  ).map((mode) => (
+                    <span key={mode} className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={cn("size-2 rounded-full", MODE_BAR_COLOR[mode])}
+                      />
+                      <span className="text-muted-foreground">
+                        {PAYMENT_MODE_LABELS[mode]}
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {formatPaise(summary.byPaymentMode[mode])}
+                      </span>
                     </span>
-                    <span className="whitespace-nowrap">
-                      + {formatPaise(summary.oldDuesCollectedPaise)} old
-                    </span>
-                  </span>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="opd-no-scrollbar max-w-full overflow-x-auto">
+            <ToggleGroup
+              type="single"
+              size="sm"
+              aria-label="Collection view"
+              value={ledgerTab}
+              onValueChange={(next) => {
+                if (next) {
+                  setLedgerTab(
+                    next as "all" | "discounts" | "due_payments" | "pending_dues"
+                  );
                 }
-              />
-              <SummaryCell
-                label="Due balance"
-                value={formatPaise(summary.duePaise)}
-                tone={summary.duePaise > 0 ? "warn" : "normal"}
-              />
-              <SummaryCell
-                label="Cancelled"
-                value={formatPaise(summary.cancelledPaise)}
-                sub={`${summary.cancelledCount} bill${summary.cancelledCount === 1 ? "" : "s"}`}
-                tone={summary.cancelledCount > 0 ? "crit" : "normal"}
-              />
-            </div>
+              }}
+            >
+              <ToggleGroupItem value="all">All bills</ToggleGroupItem>
+              <ToggleGroupItem value="discounts">Discounts</ToggleGroupItem>
+              <ToggleGroupItem value="due_payments">Due payments</ToggleGroupItem>
+              <ToggleGroupItem value="pending_dues">Pending dues</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-card px-4 py-2.5 text-xs tabular-nums">
-              <span className="font-medium text-muted-foreground">
-                By mode
-              </span>
-              {PAYMENT_MODES.map((mode) => (
-                <span key={mode} className="inline-flex items-center gap-1.5">
-                  <span className="text-secondary-foreground">
-                    {PAYMENT_MODE_LABELS[mode]}
-                  </span>
-                  <span className="font-medium text-foreground">
-                    {formatPaise(summary.byPaymentMode[mode])}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
+          {(ledgerTab === "all" || ledgerTab === "discounts") && (
+            <ActionStateButton
+              variant="outline"
+              size="sm"
+              state={exporting ? "loading" : exportFeedback.state}
+              idleIcon={Download}
+              loadingLabel="Exporting..."
+              successLabel="Exported"
+              disabled={!canExport}
+              onClick={() => void exportCsv()}
+            >
+              Export CSV
+            </ActionStateButton>
+          )}
+        </div>
 
-      <Tabs
-        value={ledgerTab}
-        onValueChange={(next) =>
-          setLedgerTab(
-            next as "all" | "discounts" | "due_payments" | "pending_dues"
-          )
-        }
-        className="space-y-4"
-      >
-        <TabsList>
-          <TabsTrigger value="all">All bills</TabsTrigger>
-          <TabsTrigger value="discounts">Discounts</TabsTrigger>
-          <TabsTrigger value="due_payments">Due payments</TabsTrigger>
-          <TabsTrigger value="pending_dues">Pending dues</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="all">
+        {ledgerTab === "all" && (
           <BillsLedgerTable
             bills={allBills}
             loading={allBillsStatus === "LoadingFirstPage"}
             canLoadMore={allBillsStatus === "CanLoadMore"}
             onLoadMore={() => loadMoreAllBills(25)}
-            emptyText="No bills recorded for this IST date."
+            emptyText="No bills for this date."
             showDiscountColumns={false}
             isOffline={isOffline}
             onCollectDue={setCollectTarget}
           />
-        </TabsContent>
+        )}
 
-        <TabsContent value="discounts">
+        {ledgerTab === "discounts" && (
           <BillsLedgerTable
             bills={discountedBills}
             loading={discountedStatus === "LoadingFirstPage"}
             canLoadMore={discountedStatus === "CanLoadMore"}
             onLoadMore={() => loadMoreDiscounted(25)}
-            emptyText="No discounted bills for this IST date."
+            emptyText="No discounted bills for this date."
             showDiscountColumns
             isOffline={isOffline}
             onCollectDue={setCollectTarget}
           />
-        </TabsContent>
+        )}
 
-        <TabsContent value="due_payments">
-          <section className="border-y border-border bg-card">
+        {ledgerTab === "due_payments" && (
+          <section className="border-t border-border/70">
             <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>Time (IST)</TableHead>
+              <TableHeader className="bg-transparent">
+                <TableRow className="border-b border-border/70 hover:bg-transparent">
+                  <TableHead>Time</TableHead>
                   <TableHead>Bill No</TableHead>
                   <TableHead>Mode</TableHead>
                   <TableHead>Collected by</TableHead>
@@ -368,16 +453,16 @@ export function AdminDailyCollectionTab({
                 {duePaymentsStatus !== "LoadingFirstPage" &&
                   duePayments.length === 0 && (
                     <TableRow className="hover:bg-transparent">
-                      <TableCell
-                        colSpan={5}
-                        className="py-10 text-center text-muted-foreground"
-                      >
-                        No due settlements collected on this IST date.
+                      <TableCell colSpan={5} className="p-0">
+                        <EmptyState
+                          icon={IndianRupee}
+                          title="No due payments for this date."
+                        />
                       </TableCell>
                     </TableRow>
                   )}
                 {duePayments.map((pay) => (
-                  <TableRow key={pay._id}>
+                  <TableRow key={pay._id} className="border-b border-border/50">
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                       {formatIstDateTime(pay.createdAt)}
                     </TableCell>
@@ -389,7 +474,7 @@ export function AdminDailyCollectionTab({
                       {pay.paymentRef ? ` · ${pay.paymentRef}` : ""}
                     </TableCell>
                     <TableCell className="text-secondary-foreground">
-                      {pay.collectedByName}
+                      {stripRoleSuffix(pay.collectedByName)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-right font-medium text-foreground tabular-nums">
                       {formatPaise(pay.amountPaise)}
@@ -399,9 +484,9 @@ export function AdminDailyCollectionTab({
               </TableBody>
             </Table>
             {duePaymentsStatus === "CanLoadMore" && (
-              <div className="flex justify-center border-t border-border py-3">
+              <div className="flex justify-center pt-3">
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                   onClick={() => loadMoreDuePayments(25)}
                 >
@@ -410,21 +495,21 @@ export function AdminDailyCollectionTab({
               </div>
             )}
           </section>
-        </TabsContent>
+        )}
 
-        <TabsContent value="pending_dues">
+        {ledgerTab === "pending_dues" && (
           <BillsLedgerTable
             bills={pendingDues}
             loading={pendingDuesStatus === "LoadingFirstPage"}
             canLoadMore={pendingDuesStatus === "CanLoadMore"}
             onLoadMore={() => loadMorePendingDues(25)}
-            emptyText="No outstanding unpaid bills."
+            emptyText="No unpaid bills."
             showDiscountColumns={false}
             isOffline={isOffline}
             onCollectDue={setCollectTarget}
           />
-        </TabsContent>
-      </Tabs>
+        )}
+      </div>
 
       <CollectDueDialog
         bill={collectTarget}
@@ -438,33 +523,32 @@ export function AdminDailyCollectionTab({
   );
 }
 
-function SummaryCell({
+function QuietStat({
   label,
-  value,
-  sub,
+  paise,
   tone = "normal",
 }: {
   label: string;
-  value: string;
-  sub?: React.ReactNode;
-  tone?: "normal" | "warn" | "crit";
+  paise: number;
+  tone?: "normal" | "muted" | "warn" | "crit";
 }) {
   return (
-    <div className="px-4 py-4 tabular-nums">
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div
+    <div className="space-y-0.5 tabular-nums">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <RupeeDisplay
+        paise={paise}
+        animate
         className={cn(
-          "mt-1 whitespace-nowrap text-base font-semibold tracking-tight",
+          "text-sm font-semibold",
           tone === "warn"
             ? "text-warning"
             : tone === "crit"
               ? "text-destructive-text"
-              : "text-foreground"
+              : tone === "muted"
+                ? "text-muted-foreground"
+                : "text-foreground"
         )}
-      >
-        {value}
-      </div>
-      {sub && <div className="mt-0.5 text-xs text-muted-foreground">{sub}</div>}
+      />
     </div>
   );
 }
@@ -479,7 +563,7 @@ function BillsLedgerTable({
   isOffline,
   onCollectDue,
 }: {
-  bills: Doc<"bills">[];
+  bills: BillWithModes[];
   loading: boolean;
   canLoadMore: boolean;
   onLoadMore: () => void;
@@ -490,25 +574,25 @@ function BillsLedgerTable({
 }) {
   const colSpan = 7;
   return (
-    <section className="border-y border-border bg-card">
+    <section className="border-t border-border/70">
       <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
+        <TableHeader className="bg-transparent">
+          <TableRow className="border-b border-border/70 hover:bg-transparent">
             <TableHead>Bill No</TableHead>
-            <TableHead>Patient</TableHead>
+            <TableHead className="hidden sm:table-cell">Patient</TableHead>
             {showDiscountColumns ? (
               <>
                 <TableHead className="text-right">Discount</TableHead>
-                <TableHead>Category</TableHead>
-                <TableHead>Approver</TableHead>
+                <TableHead className="hidden lg:table-cell">Category</TableHead>
+                <TableHead className="hidden md:table-cell">Approver</TableHead>
                 <TableHead className="text-right">Net</TableHead>
                 <TableHead className="text-right">Status</TableHead>
               </>
             ) : (
               <>
-                <TableHead>Time / Mode</TableHead>
+                <TableHead className="hidden lg:table-cell">Time / Mode</TableHead>
                 <TableHead className="text-right">Net</TableHead>
-                <TableHead className="text-right">Paid</TableHead>
+                <TableHead className="hidden md:table-cell text-right">Paid</TableHead>
                 <TableHead className="text-right">Due</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </>
@@ -527,22 +611,29 @@ function BillsLedgerTable({
 
           {!loading && bills.length === 0 && (
             <TableRow className="hover:bg-transparent">
-              <TableCell
-                colSpan={colSpan}
-                className="py-10 text-center text-muted-foreground"
-              >
-                {emptyText}
+              <TableCell colSpan={colSpan} className="p-0">
+                <EmptyState
+                  icon={
+                    emptyText.toLowerCase().includes("unpaid")
+                      ? CheckCircle2
+                      : ReceiptText
+                  }
+                  title={emptyText}
+                />
               </TableCell>
             </TableRow>
           )}
 
           {bills.map((bill) => (
             <TableRow key={bill._id}>
-              <TableCell className="opd-mono whitespace-nowrap text-xs font-medium text-foreground">
-                {bill.billNo}
+              <TableCell className="opd-mono whitespace-nowrap px-3 text-xs font-medium text-foreground">
+                <div>{bill.billNo}</div>
+                <div className="font-sans text-xs font-normal text-muted-foreground sm:hidden">
+                  {bill.patientSnapshot.fullName}
+                </div>
               </TableCell>
-              <TableCell className="whitespace-nowrap">
-                <div className="text-foreground">
+              <TableCell className="hidden whitespace-nowrap px-3 sm:table-cell">
+                <div className="font-medium text-foreground">
                   {bill.patientSnapshot.fullName}
                 </div>
                 <div className="opd-mono whitespace-nowrap text-xs text-muted-foreground">
@@ -555,10 +646,10 @@ function BillsLedgerTable({
                   <TableCell className="whitespace-nowrap text-right text-warning tabular-nums">
                     {formatPaise(bill.discountPaise)}
                   </TableCell>
-                  <TableCell className="text-secondary-foreground">
+                  <TableCell className="hidden text-secondary-foreground lg:table-cell">
                     {bill.discountCategory ?? "—"}
                   </TableCell>
-                  <TableCell className="text-foreground">
+                  <TableCell className="hidden text-foreground md:table-cell">
                     {bill.discountApprover ?? "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right font-medium text-foreground tabular-nums">
@@ -576,18 +667,18 @@ function BillsLedgerTable({
                 </>
               ) : (
                 <>
-                  <TableCell className="whitespace-nowrap">
+                  <TableCell className="hidden whitespace-nowrap lg:table-cell">
                     <div className="text-xs text-secondary-foreground tabular-nums">
                       {formatIstDateTime(bill.createdAt)}
                     </div>
-                    <div className="text-xs text-muted-foreground">
-                      {PAYMENT_MODE_LABELS[bill.paymentMode]}
+                    <div className="text-xs font-medium text-muted-foreground">
+                      {formatEffectiveModes(bill)}
                     </div>
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right text-foreground tabular-nums">
                     {formatPaise(bill.netPaise)}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-right text-secondary-foreground tabular-nums">
+                  <TableCell className="hidden whitespace-nowrap text-right text-secondary-foreground tabular-nums md:table-cell">
                     {formatPaise(bill.receivedPaise)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right tabular-nums">
@@ -598,12 +689,10 @@ function BillsLedgerTable({
                         {formatPaise(bill.duePaise)}
                       </span>
                     ) : (
-                      <span className="text-muted-foreground">
-                        {formatPaise(0)}
-                      </span>
+                      <span className="text-muted-foreground">—</span>
                     )}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-right">
+                  <TableCell className="whitespace-nowrap px-3 text-right">
                     {bill.status === "cancelled" ? (
                       <StatusDot tone="crit" label="Cancelled" />
                     ) : bill.status === "partial" && bill.duePaise > 0 ? (
@@ -616,7 +705,7 @@ function BillsLedgerTable({
                         Collect due
                       </Button>
                     ) : (
-                      <StatusDot tone="ok" label="Paid" />
+                      <span className="text-xs text-muted-foreground">Paid</span>
                     )}
                   </TableCell>
                 </>

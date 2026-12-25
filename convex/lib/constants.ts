@@ -78,6 +78,13 @@ export const SCREEN_ACCESS = {
  */
 export const SIGN_OFF_ROLES = ["doctor"] as const satisfies readonly AppRole[];
 
+/**
+ * Removes legacy trailing role suffixes such as " (Doctor)" or " (Reception)" from display names.
+ */
+export function stripRoleSuffix(name: string): string {
+  return name.replace(/\s*\((?:Admin|Reception|Lab|Doctor)\)\s*$/i, "").trim();
+}
+
 export function getHomeRouteForRole(role: AppRole): string {
   switch (role) {
     case "admin":
@@ -138,10 +145,14 @@ export function formatPatientAgeLabel(patient: {
   ageDays?: number;
 }): string {
   if (patient.ageYears > 0) {
-    return `${patient.ageYears}Y`;
+    return patient.ageMonths && patient.ageMonths > 0
+      ? `${patient.ageYears}Y ${patient.ageMonths}M`
+      : `${patient.ageYears}Y`;
   }
   if (patient.ageMonths && patient.ageMonths > 0) {
-    return `${patient.ageMonths}M`;
+    return patient.ageDays && patient.ageDays > 0
+      ? `${patient.ageMonths}M ${patient.ageDays}D`
+      : `${patient.ageMonths}M`;
   }
   return `${patient.ageDays ?? 0}D`;
 }
@@ -158,52 +169,74 @@ export function formatGenderShort(gender: PatientGenderValue): string {
 }
 
 /**
- * Parses compact prototype age input like "34", "34Y", "6M", or "12D".
+ * Parses compact age input: "34", "34Y", "6M", "18M", "0D", "45D", or compound "1Y 6M" / "1y 6m 10d".
  */
 export function parseCompactAge(raw: string): {
   ageYears: number;
   ageMonths?: number;
   ageDays?: number;
 } | null {
-  const match = /^(\d{1,3})\s*([yYmMdD])?$/.exec(raw.trim());
-  if (!match) {
-    return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const compound = /^(?:(\d{1,3})\s*[yY])?(?:\s*(\d{1,2})\s*[mM])?(?:\s*(\d{1,2})\s*[dD])?$/.exec(
+    trimmed
+  );
+  if (compound && (compound[1] !== undefined || compound[2] !== undefined || compound[3] !== undefined)) {
+    const rawYears = compound[1] ? Number(compound[1]) : 0;
+    const rawMonths = compound[2] ? Number(compound[2]) : 0;
+    const rawDays = compound[3] ? Number(compound[3]) : 0;
+    if (rawYears > 130 || rawMonths > 23 || rawDays > 90) return null;
+    // Only newborn `0D` is valid with all zeros.
+    if (rawYears === 0 && rawMonths === 0 && rawDays === 0 && !compound[3]) {
+      return null;
+    }
+    const extraYears = Math.floor(rawMonths / 12);
+    const ageYears = rawYears + extraYears;
+    const ageMonths = rawMonths % 12;
+    if (ageYears > 130) return null;
+    return {
+      ageYears,
+      ...(ageMonths > 0 ? { ageMonths } : {}),
+      ...(rawDays > 0 || (ageYears === 0 && ageMonths === 0)
+        ? { ageDays: rawDays }
+        : {}),
+    };
   }
-  const value = Number(match[1]);
-  const unit = (match[2] ?? "y").toLowerCase();
-  if (!Number.isInteger(value) || value <= 0) {
-    return null;
+
+  const plainYears = /^(\d{1,3})$/.exec(trimmed);
+  if (plainYears) {
+    const y = Number(plainYears[1]);
+    return Number.isInteger(y) && y > 0 && y <= 130 ? { ageYears: y } : null;
   }
-  if (unit === "y") {
-    return value <= 130 ? { ageYears: value } : null;
-  }
-  if (unit === "m") {
-    return value <= 11 ? { ageYears: 0, ageMonths: value } : null;
-  }
-  return value <= 31 ? { ageYears: 0, ageDays: value } : null;
+  return null;
 }
 
 export function normalizeIndianMobile(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length === 12 && digits.startsWith("91")) {
-    return digits.slice(2);
-  }
-  if (digits.length === 11 && digits.startsWith("0")) {
-    return digits.slice(1);
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length === 14 && digits.startsWith("0091")) {
+    digits = digits.slice(4);
+  } else if (digits.length === 13 && digits.startsWith("910")) {
+    digits = digits.slice(3);
+  } else if (digits.length === 12 && digits.startsWith("91")) {
+    digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
   }
   return digits;
 }
 
 /**
- * Parses a decimal rupee string (e.g. "350", "350.5", "350.50") strictly into
+ * Parses a decimal rupee string (e.g. "350", "1,000.50", "₹500") strictly into
  * integer paise without floating-point rounding drift. Returns null if invalid.
  */
 export function rupeesInputToPaise(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === "") {
+  const cleaned = raw.replace(/[₹,\s]/g, "");
+  if (cleaned === "") {
     return 0;
   }
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(trimmed);
+  const normalized = cleaned.endsWith(".") ? cleaned.slice(0, -1) : cleaned;
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(normalized);
   if (!match) {
     return null;
   }

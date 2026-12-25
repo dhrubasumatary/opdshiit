@@ -1,5 +1,6 @@
 import type { MutationCtx } from "../_generated/server";
 import type { PaymentMode } from "../schema";
+import type { PaymentModeBreakdown } from "./payments";
 
 export type DailyCounterDelta = {
   businessDate: string;
@@ -14,6 +15,7 @@ export type DailyCounterDelta = {
   cancelledPaiseDelta: number;
   paymentMode: PaymentMode;
   paymentModePaiseDelta: number;
+  paymentModeBreakdown?: PaymentModeBreakdown;
 };
 
 /**
@@ -31,6 +33,10 @@ export async function applyDailyCounterDelta(
 
   const oldDuesDelta = delta.oldDuesCollectedPaiseDelta ?? 0;
   const now = Date.now();
+  const modeDeltaMap: PaymentModeBreakdown = delta.paymentModeBreakdown ?? {
+    [delta.paymentMode]: delta.paymentModePaiseDelta,
+  };
+
   if (existing === null) {
     const byPaymentMode = {
       cash: 0,
@@ -39,7 +45,11 @@ export async function applyDailyCounterDelta(
       bank: 0,
       split: 0,
     };
-    byPaymentMode[delta.paymentMode] = delta.paymentModePaiseDelta;
+    for (const [mode, amount] of Object.entries(modeDeltaMap)) {
+      if (amount !== undefined) {
+        byPaymentMode[mode as PaymentMode] += amount;
+      }
+    }
 
     await ctx.db.insert("dailyCounters", {
       businessDate: delta.businessDate,
@@ -59,8 +69,11 @@ export async function applyDailyCounterDelta(
   }
 
   const nextByMode = { ...existing.byPaymentMode };
-  nextByMode[delta.paymentMode] =
-    nextByMode[delta.paymentMode] + delta.paymentModePaiseDelta;
+  for (const [mode, amount] of Object.entries(modeDeltaMap)) {
+    if (amount !== undefined) {
+      nextByMode[mode as PaymentMode] += amount;
+    }
+  }
 
   await ctx.db.patch("dailyCounters", existing._id, {
     billCount: existing.billCount + delta.billCountDelta,

@@ -74,13 +74,13 @@ async function setupCollectedOrder(t: ReturnType<typeof createTestConvex>) {
 }
 
 describe("Step 5 templates, draft entry, doctor-only sign-off, and immutable amendments", () => {
-  test("seedTemplates is idempotent and seeds all 9 clinical templates", async () => {
+  test("seedTemplates is idempotent and seeds all 19 clinical templates", async () => {
     const t = createTestConvex();
     const first = await t.mutation(internal.seed.seedTemplates, {});
-    expect(first).toEqual({ created: 9, skipped: 0 });
+    expect(first).toEqual({ created: 19, skipped: 0 });
 
     const second = await t.mutation(internal.seed.seedTemplates, {});
-    expect(second).toEqual({ created: 0, skipped: 9 });
+    expect(second).toEqual({ created: 0, skipped: 19 });
   });
 
   test("lab saves drafts but cannot sign off; admin cannot edit drafts, sign off, or amend", async () => {
@@ -228,7 +228,7 @@ describe("Step 5 templates, draft entry, doctor-only sign-off, and immutable ame
     const doctor = await signIn(t, "doctor");
 
     const labTemplates = await lab.query(api.templates.listActive, {});
-    expect(labTemplates).toHaveLength(9);
+    expect(labTemplates).toHaveLength(19);
 
     const docTemplates = await doctor.query(api.templates.listActive, {
       serviceCode: "CBC",
@@ -247,24 +247,35 @@ describe("Step 5 templates, draft entry, doctor-only sign-off, and immutable ame
       ).rejects.toThrow(/FORBIDDEN/);
     }
 
+    // Duplicate active serviceCode rejected.
+    await expect(
+      admin.mutation(api.templates.upsertTemplate, {
+        code: "TPL-CBC-DUP",
+        name: "Duplicate CBC",
+        department: "hematology",
+        serviceCode: "CBC",
+        contentHtml: "<p>Dup</p>",
+      })
+    ).rejects.toThrow(/already mapped to CBC/);
+
     const created = await admin.mutation(api.templates.upsertTemplate, {
-      code: "TPL-ESR",
-      name: "ESR Template",
+      code: "TPL-PTINR",
+      name: "PT / INR Template",
       department: "hematology",
-      serviceCode: "ESR",
-      contentHtml: "<table><tr><td>ESR</td><td></td><td>mm/hr</td></tr></table>",
+      serviceCode: "PTINR",
+      contentHtml: "<table><tr><td>PT</td><td></td><td>sec</td></tr></table>",
     });
     expect(created.version).toBe(1);
 
     const updated = await admin.mutation(api.templates.upsertTemplate, {
       templateId: created.templateId,
       expectedVersion: 1,
-      code: "TPL-ESR",
-      name: "ESR (Westergren)",
+      code: "TPL-PTINR",
+      name: "PT / INR (Automated)",
       department: "hematology",
-      serviceCode: "ESR",
+      serviceCode: "PTINR",
       contentHtml:
-        "<table><tr><td>ESR (1st hr)</td><td></td><td>mm/hr</td></tr></table>",
+        "<table><tr><td>INR</td><td></td><td>ratio</td></tr></table>",
     });
     expect(updated.version).toBe(2);
   });

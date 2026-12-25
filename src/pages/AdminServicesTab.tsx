@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import { MoreHorizontal } from "lucide-react";
+import { Loader2, MoreHorizontal, Package, Settings2 } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import {
@@ -11,6 +11,8 @@ import {
   type ServiceDepartmentValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
+import { DepartmentBadge } from "../components/DepartmentBadge";
+import { EmptyState } from "../components/EmptyState";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
@@ -49,8 +51,9 @@ import {
   TableHeader,
   TableRow,
 } from "../components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import { formatPaise } from "../lib/format";
+import { useSession } from "../lib/session";
 
 type PackageRow = Doc<"packages"> & {
   includedServices: Array<{ _id: Id<"services">; code: string; name: string }>;
@@ -63,6 +66,7 @@ export function AdminServicesTab({
   isOffline: boolean;
   onNotice: (kind: "success" | "error", text: string) => void;
 }) {
+  const { canQuery } = useSession();
   const [subTab, setSubTab] = useState<"services" | "packages">("services");
   const [serviceDialogOpen, setServiceDialogOpen] = useState(false);
   const [editingService, setEditingService] = useState<Doc<"services"> | null>(
@@ -76,7 +80,9 @@ export function AdminServicesTab({
     results: services,
     status: servicesStatus,
     loadMore: loadMoreServices,
-  } = usePaginatedQuery(api.services.listAll, {}, { initialNumItems: 25 });
+  } = usePaginatedQuery(api.services.listAll, canQuery ? {} : "skip", {
+    initialNumItems: 25,
+  });
 
   const {
     results: packages,
@@ -84,7 +90,7 @@ export function AdminServicesTab({
     loadMore: loadMorePackages,
   } = usePaginatedQuery(
     api.packages.listAll,
-    subTab === "packages" ? {} : "skip",
+    canQuery && subTab === "packages" ? {} : "skip",
     { initialNumItems: 25 }
   );
 
@@ -124,20 +130,22 @@ export function AdminServicesTab({
   }
 
   return (
-    <Tabs
-      value={subTab}
-      onValueChange={(next) => setSubTab(next as "services" | "packages")}
-      className="space-y-4"
-    >
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabsList>
-          <TabsTrigger value="services">Services</TabsTrigger>
-          <TabsTrigger value="packages">Packages</TabsTrigger>
-        </TabsList>
+        <ToggleGroup
+          type="single"
+          aria-label="Catalog view"
+          value={subTab}
+          onValueChange={(next) => {
+            if (next) setSubTab(next as "services" | "packages");
+          }}
+        >
+          <ToggleGroupItem value="services">Services</ToggleGroupItem>
+          <ToggleGroupItem value="packages">Packages</ToggleGroupItem>
+        </ToggleGroup>
 
         {subTab === "services" ? (
           <Button
-            size="sm"
             disabled={isOffline}
             onClick={() => {
               setEditingService(null);
@@ -148,7 +156,6 @@ export function AdminServicesTab({
           </Button>
         ) : (
           <Button
-            size="sm"
             disabled={isOffline}
             onClick={() => {
               setEditingPackage(null);
@@ -160,16 +167,16 @@ export function AdminServicesTab({
         )}
       </div>
 
-      <TabsContent value="services">
-        <section className="border-y border-border bg-card">
+      {subTab === "services" ? (
+        <section className="overflow-hidden rounded-lg border border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>Code</TableHead>
+                <TableHead className="hidden sm:table-cell">Code</TableHead>
                 <TableHead>Name</TableHead>
-                <TableHead>Department</TableHead>
+                <TableHead className="hidden md:table-cell">Department</TableHead>
                 <TableHead className="text-right">Rate</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead className="hidden sm:table-cell">Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -185,28 +192,34 @@ export function AdminServicesTab({
 
               {servicesStatus !== "LoadingFirstPage" && services.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell
-                    colSpan={6}
-                    className="py-8 text-center text-muted-foreground"
-                  >
-                    No services configured yet.
+                  <TableCell colSpan={6} className="p-0">
+                    <EmptyState
+                      icon={Settings2}
+                      title="No services configured yet"
+                      description="Add lab tests, radiology scans, or OPD consultations."
+                    />
                   </TableCell>
                 </TableRow>
               )}
 
               {services.map((svc) => (
                 <TableRow key={svc._id}>
-                  <TableCell className="opd-mono whitespace-nowrap text-xs font-medium text-foreground">
+                  <TableCell className="opd-mono hidden whitespace-nowrap text-xs font-medium text-foreground sm:table-cell">
                     {svc.code}
                   </TableCell>
-                  <TableCell className="text-foreground">{svc.name}</TableCell>
-                  <TableCell className="whitespace-nowrap text-secondary-foreground">
-                    {DEPARTMENT_LABELS[svc.department]}
+                  <TableCell className="font-medium text-foreground">
+                    <div>{svc.name}</div>
+                    <div className="opd-mono text-xs font-normal text-muted-foreground sm:hidden">
+                      {svc.code}
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden whitespace-nowrap md:table-cell">
+                    <DepartmentBadge department={svc.department} />
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right text-foreground tabular-nums">
                     {formatPaise(svc.pricePaise)}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="hidden sm:table-cell">
                     {svc.isActive ? (
                       <StatusDot tone="ok" label="Active" />
                     ) : (
@@ -222,7 +235,7 @@ export function AdminServicesTab({
                           disabled={isOffline || busyId === svc._id}
                           aria-label={`Actions for ${svc.code}`}
                         >
-                          <MoreHorizontal className="size-4" strokeWidth={1.6} />
+                          <MoreHorizontal className="size-4" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
@@ -261,18 +274,16 @@ export function AdminServicesTab({
             </div>
           )}
         </section>
-      </TabsContent>
-
-      <TabsContent value="packages">
-        <section className="border-y border-border bg-card">
+      ) : (
+        <section className="overflow-hidden rounded-lg border border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Code</TableHead>
                 <TableHead>Name</TableHead>
-                <TableHead>Includes</TableHead>
-                <TableHead className="text-right">Bundle rate</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead className="hidden md:table-cell">Includes</TableHead>
+                <TableHead className="text-right">Rate</TableHead>
+                <TableHead className="hidden sm:table-cell">Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -288,11 +299,12 @@ export function AdminServicesTab({
 
               {packagesStatus !== "LoadingFirstPage" && packages.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell
-                    colSpan={6}
-                    className="py-8 text-center text-muted-foreground"
-                  >
-                    No packages configured yet.
+                  <TableCell colSpan={6} className="p-0">
+                    <EmptyState
+                      icon={Package}
+                      title="No packages configured yet"
+                      description="Bundle multiple active tests under one fixed rate."
+                    />
                   </TableCell>
                 </TableRow>
               )}
@@ -303,13 +315,13 @@ export function AdminServicesTab({
                     {pkg.code}
                   </TableCell>
                   <TableCell className="text-foreground">{pkg.name}</TableCell>
-                  <TableCell className="opd-mono text-xs text-muted-foreground">
+                  <TableCell className="opd-mono hidden text-xs text-muted-foreground md:table-cell">
                     {pkg.includedServices.map((s) => s.code).join(", ")}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right text-foreground tabular-nums">
                     {formatPaise(pkg.pricePaise)}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="hidden sm:table-cell">
                     {pkg.isActive ? (
                       <StatusDot tone="ok" label="Active" />
                     ) : (
@@ -325,7 +337,7 @@ export function AdminServicesTab({
                           disabled={isOffline || busyId === pkg._id}
                           aria-label={`Actions for ${pkg.code}`}
                         >
-                          <MoreHorizontal className="size-4" strokeWidth={1.6} />
+                          <MoreHorizontal className="size-4" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
@@ -364,7 +376,7 @@ export function AdminServicesTab({
             </div>
           )}
         </section>
-      </TabsContent>
+      )}
 
       <ServiceDialog
         open={serviceDialogOpen}
@@ -381,7 +393,7 @@ export function AdminServicesTab({
         onOpenChange={setPackageDialogOpen}
         onSaved={(message) => onNotice("success", message)}
       />
-    </Tabs>
+    </div>
   );
 }
 
@@ -474,7 +486,7 @@ function ServiceDialog({
           noValidate
         >
           <DialogBody className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="svc-code">Code</Label>
                 <Input
@@ -511,7 +523,7 @@ function ServiceDialog({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="svc-dept">Department</Label>
                 <Select
@@ -584,6 +596,7 @@ function ServiceDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={submitting || isOffline}>
+              {submitting && <Loader2 className="size-4 animate-spin" />}
               {submitting ? "Saving..." : "Save service"}
             </Button>
           </DialogFooter>
@@ -606,7 +619,11 @@ function PackageDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: (message: string) => void;
 }) {
-  const activeServices = useQuery(api.services.listActive, {});
+  const { canQuery } = useSession();
+  const activeServices = useQuery(
+    api.services.listActive,
+    open && canQuery ? {} : "skip"
+  );
   const upsertPackage = useMutation(api.packages.upsertPackage);
 
   const [code, setCode] = useState("");
@@ -683,7 +700,7 @@ function PackageDialog({
           noValidate
         >
           <DialogBody className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="pkg-code">Code</Label>
                 <Input
@@ -778,6 +795,7 @@ function PackageDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={submitting || isOffline}>
+              {submitting && <Loader2 className="size-4 animate-spin" />}
               {submitting ? "Saving..." : "Save package"}
             </Button>
           </DialogFooter>

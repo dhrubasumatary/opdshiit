@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, usePaginatedQuery } from "convex/react";
-import { MoreHorizontal } from "lucide-react";
+import { FileText, Loader2, MoreHorizontal } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import {
@@ -9,6 +9,8 @@ import {
   type ServiceDepartmentValue,
 } from "../../convex/lib/constants";
 import { extractErrorMessage } from "../App";
+import { DepartmentBadge } from "../components/DepartmentBadge";
+import { EmptyState } from "../components/EmptyState";
 import { SimpleRichEditor } from "../components/SimpleRichEditor";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -16,7 +18,6 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -49,6 +50,7 @@ import {
 } from "../components/ui/table";
 import { Textarea } from "../components/ui/textarea";
 import { formatIstDateTime } from "../lib/format";
+import { useSession } from "../lib/session";
 
 export function AdminTemplatesTab({
   isOffline,
@@ -57,6 +59,7 @@ export function AdminTemplatesTab({
   isOffline: boolean;
   onNotice: (kind: "success" | "error", text: string) => void;
 }) {
+  const { canQuery } = useSession();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Doc<"reportTemplates"> | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -65,7 +68,9 @@ export function AdminTemplatesTab({
     results: templates,
     status,
     loadMore,
-  } = usePaginatedQuery(api.templates.listAll, {}, { initialNumItems: 25 });
+  } = usePaginatedQuery(api.templates.listAll, canQuery ? {} : "skip", {
+    initialNumItems: 25,
+  });
 
   const setTemplateActive = useMutation(api.templates.setTemplateActive);
 
@@ -87,12 +92,8 @@ export function AdminTemplatesTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          Report templates used in Result entry for tables and narrative reports.
-        </p>
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <Button
-          size="sm"
           disabled={isOffline}
           onClick={() => {
             setEditing(null);
@@ -103,15 +104,15 @@ export function AdminTemplatesTab({
         </Button>
       </div>
 
-      <section className="border-y border-border bg-card">
+      <section className="overflow-hidden rounded-lg border border-border bg-card">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead>Code</TableHead>
+              <TableHead className="hidden sm:table-cell">Code</TableHead>
               <TableHead>Template</TableHead>
-              <TableHead>Department</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Updated</TableHead>
+              <TableHead className="hidden md:table-cell">Department</TableHead>
+              <TableHead className="hidden sm:table-cell">Status</TableHead>
+              <TableHead className="hidden lg:table-cell">Updated</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -127,39 +128,39 @@ export function AdminTemplatesTab({
 
             {status !== "LoadingFirstPage" && templates.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell
-                  colSpan={6}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  No report templates configured yet.
+                <TableCell colSpan={6} className="p-0">
+                  <EmptyState
+                    icon={FileText}
+                    title="No templates yet"
+                  />
                 </TableCell>
               </TableRow>
             )}
 
             {templates.map((tpl) => (
               <TableRow key={tpl._id}>
-                <TableCell className="opd-mono whitespace-nowrap text-xs font-medium text-foreground">
+                <TableCell className="opd-mono hidden whitespace-nowrap text-xs font-medium text-foreground sm:table-cell">
                   {tpl.code}
                 </TableCell>
                 <TableCell>
-                  <div className="text-foreground">{tpl.name}</div>
+                  <div className="font-medium text-foreground">{tpl.name}</div>
                   {tpl.serviceCode && (
                     <div className="opd-mono whitespace-nowrap text-xs text-muted-foreground">
                       {tpl.serviceCode}
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-secondary-foreground">
-                  {DEPARTMENT_LABELS[tpl.department]}
+                <TableCell className="hidden whitespace-nowrap md:table-cell">
+                  <DepartmentBadge department={tpl.department} />
                 </TableCell>
-                <TableCell className="whitespace-nowrap">
+                <TableCell className="hidden whitespace-nowrap sm:table-cell">
                   {tpl.isActive ? (
                     <StatusDot tone="ok" label="Active" />
                   ) : (
                     <StatusDot tone="crit" label="Inactive" />
                   )}
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+                <TableCell className="hidden whitespace-nowrap text-xs text-muted-foreground tabular-nums lg:table-cell">
                   {formatIstDateTime(tpl.updatedAt)}
                 </TableCell>
                 <TableCell className="text-right">
@@ -171,7 +172,7 @@ export function AdminTemplatesTab({
                         disabled={isOffline || busyId === tpl._id}
                         aria-label={`Actions for ${tpl.code}`}
                       >
-                        <MoreHorizontal className="size-4" strokeWidth={1.6} />
+                        <MoreHorizontal className="size-4" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
@@ -289,9 +290,6 @@ function TemplateDialog({
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>{editing ? "Edit template" : "Add template"}</DialogTitle>
-          <DialogDescription>
-            Use simple tables for blood tests and headings for narrative reports.
-          </DialogDescription>
         </DialogHeader>
 
         <form
@@ -357,19 +355,20 @@ function TemplateDialog({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <Label>Template content</Label>
+                <Label htmlFor="tpl-source-html">Template content</Label>
                 <Button
                   type="button"
                   variant="link"
                   size="sm"
                   onClick={() => setRawHtmlMode((mode) => !mode)}
                 >
-                  {rawHtmlMode ? "Visual editor" : "Edit HTML"}
+                  {rawHtmlMode ? "Visual" : "Source"}
                 </Button>
               </div>
 
               {rawHtmlMode ? (
                 <Textarea
+                  id="tpl-source-html"
                   value={contentHtml}
                   onChange={(e) => setContentHtml(e.target.value)}
                   rows={10}
@@ -404,6 +403,7 @@ function TemplateDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={submitting || isOffline}>
+              {submitting && <Loader2 className="size-4 animate-spin" />}
               {submitting ? "Saving..." : "Save template"}
             </Button>
           </DialogFooter>

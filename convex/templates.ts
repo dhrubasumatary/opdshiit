@@ -95,6 +95,29 @@ export const upsertTemplate = mutation({
       .withIndex("by_code", (q) => q.eq("code", code))
       .unique();
 
+    const existing = args.templateId
+      ? await ctx.db.get("reportTemplates", args.templateId)
+      : null;
+    if (args.templateId !== undefined && existing === null) {
+      throw new ConvexError("TEMPLATE_NOT_FOUND");
+    }
+    const targetActive = args.isActive ?? existing?.isActive ?? true;
+
+    if (serviceCode !== undefined && targetActive) {
+      const dupActive = await ctx.db
+        .query("reportTemplates")
+        .withIndex("by_serviceCode", (q) =>
+          q.eq("serviceCode", serviceCode).eq("isActive", true)
+        )
+        .take(5);
+      const conflict = dupActive.find((tpl) => tpl._id !== args.templateId);
+      if (conflict) {
+        throw new ConvexError(
+          `An active template (${conflict.code}) is already mapped to ${serviceCode}.`
+        );
+      }
+    }
+
     if (args.templateId === undefined) {
       if (byCode !== null) {
         throw new ConvexError("TEMPLATE_CODE_TAKEN");
@@ -105,7 +128,7 @@ export const upsertTemplate = mutation({
         department: args.department,
         serviceCode,
         contentHtml: sanitized,
-        isActive: args.isActive ?? true,
+        isActive: targetActive,
         version: 1,
         updatedAt: now,
       });
@@ -127,7 +150,6 @@ export const upsertTemplate = mutation({
       return { templateId, version: 1 };
     }
 
-    const existing = await ctx.db.get("reportTemplates", args.templateId);
     if (existing === null) {
       throw new ConvexError("TEMPLATE_NOT_FOUND");
     }
@@ -184,6 +206,21 @@ export const setTemplateActive = mutation({
     }
     if (existing.isActive === isActive) {
       return { version: existing.version };
+    }
+
+    if (isActive && existing.serviceCode !== undefined) {
+      const dupActive = await ctx.db
+        .query("reportTemplates")
+        .withIndex("by_serviceCode", (q) =>
+          q.eq("serviceCode", existing.serviceCode).eq("isActive", true)
+        )
+        .take(5);
+      const conflict = dupActive.find((tpl) => tpl._id !== existing._id);
+      if (conflict) {
+        throw new ConvexError(
+          `An active template (${conflict.code}) is already mapped to ${existing.serviceCode}.`
+        );
+      }
     }
 
     const nextVersion = existing.version + 1;

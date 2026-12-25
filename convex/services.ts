@@ -147,6 +147,21 @@ export const upsertService = mutation({
       updatedAt: now,
     });
 
+    // Keep linked report templates attached when a service code is renamed.
+    if (existing.code !== code) {
+      const linkedTemplates = await ctx.db
+        .query("reportTemplates")
+        .withIndex("by_serviceCode", (q) => q.eq("serviceCode", existing.code))
+        .take(50);
+      for (const tpl of linkedTemplates) {
+        await ctx.db.patch("reportTemplates", tpl._id, {
+          serviceCode: code,
+          version: tpl.version + 1,
+          updatedAt: now,
+        });
+      }
+    }
+
     await recordAuditLog(ctx, {
       actorUserId: actor._id,
       actorName: actor.name,

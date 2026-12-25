@@ -11,7 +11,7 @@ function Command({
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        "flex w-full flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground",
+        "flex w-full flex-col overflow-hidden rounded-2xl bg-transparent text-popover-foreground",
         className
       )}
       {...props}
@@ -26,13 +26,13 @@ function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className="flex h-9 items-center gap-2 border-b border-border px-3"
+      className="flex h-11 items-center gap-2 border-b border-glass-divider px-3.5"
     >
-      <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.6} />
+      <Search className="size-4 shrink-0 text-muted-foreground" />
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "flex h-9 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-10 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}
         {...props}
@@ -48,7 +48,7 @@ function CommandList({
   return (
     <CommandPrimitive.List
       data-slot="command-list"
-      className={cn("max-h-72 overflow-y-auto overflow-x-hidden p-1", className)}
+      className={cn("max-h-72 overflow-y-auto overflow-x-hidden p-1.5", className)}
       {...props}
     />
   );
@@ -90,7 +90,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-sm px-2.5 py-2 text-sm outline-none data-[selected=true]:bg-accent data-[selected=true]:text-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
+        "relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm outline-none data-[selected=true]:bg-accent/85 data-[selected=true]:text-foreground data-[selected=true]:shadow-glass-xs data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
         className
       )}
       {...props}

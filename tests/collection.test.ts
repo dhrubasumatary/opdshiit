@@ -291,6 +291,35 @@ describe("Step 6 daily collection, dues ledger, and reconciliation", () => {
       paginationOpts: { numItems: 20, cursor: null },
     });
     expect(logs.page.some((l) => l.action === "bill.due_collected")).toBe(true);
+
+    // effectiveModes surfaces mixed cash + upi + card settlements on listDailyBills.
+    const dayBills = await admin.query(api.collection.listDailyBills, {
+      businessDate: today,
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    const settledBill = dayBills.page.find((b) => b._id === bill.billId);
+    expect(settledBill?.effectiveModes).toEqual(["cash", "upi", "card"]);
+
+    // Drift counter artificially, then verify recomputeDailyCounter restores exact math.
+    await t.run(async (ctx) => {
+      const counter = await ctx.db
+        .query("dailyCounters")
+        .withIndex("by_businessDate", (q) => q.eq("businessDate", today))
+        .unique();
+      await ctx.db.patch("dailyCounters", counter!._id, {
+        duePaise: 999999,
+        oldDuesCollectedPaise: 999999,
+      });
+    });
+    const recomputed = await t.mutation(
+      internal.collection.recomputeDailyCounter,
+      { businessDate: today }
+    );
+    // Only `bill` belongs to `today` (fully settled); `priorBill` was patched to `priorDate`,
+    // while its settlement occurred today -> oldDuesCollectedPaise: 70000.
+    expect(recomputed.duePaise).toBe(0);
+    expect(recomputed.oldDuesCollectedPaise).toBe(70000);
+    expect(recomputed.collectedPaise).toBe(120000);
   });
 
   test("discounted bills appear in discounts drilldown and cancel reverses daily summary", async () => {

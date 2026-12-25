@@ -1,4 +1,5 @@
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import type { ServiceDepartmentValue } from "../../../convex/lib/constants";
 
 export type DraftBillLine = {
   key: string;
@@ -7,6 +8,8 @@ export type DraftBillLine = {
   packageId?: Id<"packages">;
   code: string;
   name: string;
+  department?: ServiceDepartmentValue;
+  reportableCount: number;
   unitPricePaise: number;
   quantity: number;
 };
@@ -19,6 +22,9 @@ export type CatalogOption = {
   code: string;
   name: string;
   subtitle: string;
+  department?: ServiceDepartmentValue;
+  includedCodes?: string[];
+  reportableCount: number;
   pricePaise: number;
   searchBlob: string;
 };

@@ -17,6 +17,8 @@ const userSummaryValidator = v.object({
   username: v.string(),
   role: userRoleValidator,
   isActive: v.boolean(),
+  qualification: v.optional(v.string()),
+  registrationNo: v.optional(v.string()),
   createdAt: v.number(),
   updatedAt: v.number(),
 });
@@ -76,6 +78,8 @@ export const me = query({
         username: user.username,
         role: user.role,
         isActive: user.isActive,
+        qualification: user.qualification,
+        registrationNo: user.registrationNo,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
       };
@@ -136,6 +140,60 @@ export const checkCanSignOff = query({
 });
 
 /**
+ * Admin-only lightweight setup checklist status (bounded indexed reads, unaffected by UI filters).
+ */
+export const getSetupStatus = query({
+  args: {},
+  returns: v.object({
+    hasMultipleStaff: v.boolean(),
+    hasDoctorWithCreds: v.boolean(),
+    hasActiveService: v.boolean(),
+    hasConfiguredFacility: v.boolean(),
+    firstDoctorMissingCredsId: v.union(v.id("users"), v.null()),
+  }),
+  handler: async (ctx) => {
+    await requireRole(ctx, ["admin"]);
+    const [activeStaff, activeDoctors, activeService, facilityDoc] =
+      await Promise.all([
+        ctx.db
+          .query("users")
+          .withIndex("by_isActive", (q) => q.eq("isActive", true))
+          .take(2),
+        ctx.db
+          .query("users")
+          .withIndex("by_role_isActive", (q) =>
+            q.eq("role", "doctor").eq("isActive", true)
+          )
+          .take(10),
+        ctx.db
+          .query("services")
+          .withIndex("by_active_sort", (q) => q.eq("isActive", true))
+          .take(1),
+        ctx.db
+          .query("facilitySettings")
+          .withIndex("by_key", (q) => q.eq("key", "default"))
+          .unique(),
+      ]);
+
+    const doctorWithCreds = activeDoctors.some(
+      (d) => Boolean(d.qualification?.trim() && d.registrationNo?.trim())
+    );
+    const firstMissing =
+      activeDoctors.find(
+        (d) => !d.qualification?.trim() || !d.registrationNo?.trim()
+      ) ?? null;
+
+    return {
+      hasMultipleStaff: activeStaff.length >= 2,
+      hasDoctorWithCreds: doctorWithCreds,
+      hasActiveService: activeService.length > 0,
+      hasConfiguredFacility: facilityDoc !== null,
+      firstDoctorMissingCredsId: firstMissing ? firstMissing._id : null,
+    };
+  },
+});
+
+/**
  * Admin-only paginated list of staff users (no unbounded `.collect()`).
  */
 export const listStaff = query({
@@ -176,19 +234,39 @@ export const listStaff = query({
 });
 
 /**
- * Admin-only paginated audit trail for account changes.
+ * Admin-only paginated audit trail with optional substring filter.
  */
 export const listAccountAuditLogs = query({
   args: {
     paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
   },
-  handler: async (ctx, { paginationOpts }) => {
+  handler: async (ctx, { paginationOpts, search }) => {
     await requireRole(ctx, ["admin"]);
-    return await ctx.db
+    const trimmed = search?.trim().toLowerCase() ?? "";
+    if (!trimmed) {
+      return await ctx.db
+        .query("auditLogs")
+        .withIndex("by_createdAt")
+        .order("desc")
+        .paginate(paginationOpts);
+    }
+    const recent = await ctx.db
       .query("auditLogs")
       .withIndex("by_createdAt")
       .order("desc")
-      .paginate(paginationOpts);
+      .take(200);
+    const filtered = recent.filter(
+      (entry) =>
+        entry.actorName.toLowerCase().includes(trimmed) ||
+        entry.action.toLowerCase().includes(trimmed) ||
+        entry.summary.toLowerCase().includes(trimmed)
+    );
+    return {
+      page: filtered,
+      isDone: true,
+      continueCursor: "",
+    };
   },
 });
 
@@ -218,6 +296,46 @@ export const createStaff = mutation({
       actorName: actor.name,
       via: "admin_ui",
     });
+  },
+});
+
+/**
+ * Admin-only: update a staff user's display name.
+ */
+export const updateStaffName = mutation({
+  args: {
+    userId: v.id("users"),
+    name: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { userId, name }) => {
+    const actor = await requireRole(ctx, ["admin"]);
+    const trimmed = name.trim();
+    if (trimmed.length < 2) {
+      throw new ConvexError("Name must be at least 2 characters.");
+    }
+    const target = await ctx.db.get("users", userId);
+    if (target === null) {
+      throw new ConvexError("USER_NOT_FOUND");
+    }
+    await ctx.db.patch("users", userId, {
+      name: trimmed,
+      updatedAt: Date.now(),
+    });
+    await recordAuditLog(ctx, {
+      actorUserId: actor._id,
+      actorName: actor.name,
+      action: "user.name_updated",
+      targetTable: "users",
+      targetId: userId,
+      summary: `Updated display name for "${target.username}" to "${trimmed}"`,
+      metadata: {
+        username: target.username,
+        role: target.role,
+        via: "admin_ui",
+      },
+    });
+    return null;
   },
 });
 

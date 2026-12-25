@@ -3,7 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { recordAuditLog } from "./lib/audit";
 import { requireRole } from "./lib/auth";
-import { normalizeIndianMobile } from "./lib/constants";
+import { formatPatientAgeLabel, normalizeIndianMobile } from "./lib/constants";
 import { getIstYear, toIstBusinessDate } from "./lib/dates";
 import { formatUhid, nextSequence } from "./lib/sequences";
 import { patientGenderValidator } from "./schema";
@@ -42,11 +42,15 @@ function validateAge(
   }
   if (
     ageDays !== undefined &&
-    (!Number.isInteger(ageDays) || ageDays < 0 || ageDays > 31)
+    (!Number.isInteger(ageDays) || ageDays < 0 || ageDays > 90)
   ) {
-    throw new ConvexError("Age (days) must be between 0 and 31.");
+    throw new ConvexError("Age (days) must be between 0 and 90.");
   }
-  if (ageYears === 0 && (ageMonths ?? 0) === 0 && (ageDays ?? 0) === 0) {
+  if (
+    ageYears === 0 &&
+    (ageMonths ?? 0) === 0 &&
+    ageDays === undefined
+  ) {
     throw new ConvexError("Enter a valid age (years, months, or days).");
   }
 }
@@ -136,6 +140,217 @@ export const listRecent = query({
       .query("patients")
       .order("desc")
       .paginate(paginationOpts);
+  },
+});
+
+const IST_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Deduplicated front-desk directory of patients who registered OR were billed
+ * on a given IST business date (`YYYY-MM-DD`). Uses indexed bounded reads only.
+ */
+export const listActivityByDate = query({
+  args: {
+    businessDate: v.string(),
+  },
+  handler: async (ctx, { businessDate }) => {
+    await requireRole(ctx, FRONT_DESK_ROLES);
+    if (!IST_DATE_RE.test(businessDate)) {
+      throw new ConvexError("Invalid date format (expected YYYY-MM-DD).");
+    }
+
+    const [dayBills, dayPatients] = await Promise.all([
+      ctx.db
+        .query("bills")
+        .withIndex("by_businessDate_createdAt", (q) =>
+          q.eq("businessDate", businessDate)
+        )
+        .order("desc")
+        .take(150),
+      ctx.db
+        .query("patients")
+        .withIndex("by_registeredDate", (q) =>
+          q.eq("registeredDate", businessDate)
+        )
+        .order("desc")
+        .take(150),
+    ]);
+
+    type Entry = {
+      patientId: typeof dayPatients[number]["_id"];
+      uhid: string;
+      fullName: string;
+      mobile: string;
+      ageLabel: string;
+      gender: "male" | "female" | "other";
+      lastActivityAt: number;
+      registeredThatDay: boolean;
+      billCount: number;
+      totalBilledPaise: number;
+      dayDuePaise: number;
+      patientDuesPaise: number;
+      latestBillNo?: string;
+      latestLabNo?: string;
+      itemsSummary: string;
+    };
+
+    const byPatient = new Map<string, Entry>();
+    const patientCache = new Map<string, typeof dayPatients[number] | null>();
+
+    for (const pt of dayPatients) {
+      patientCache.set(pt._id, pt);
+    }
+
+    let billCount = 0;
+    let totalBilledPaise = 0;
+    let dueCount = 0;
+
+    for (const bill of dayBills) {
+      const isCancelled = bill.status === "cancelled";
+      if (!isCancelled) {
+        billCount += 1;
+        totalBilledPaise += bill.netPaise;
+        if (bill.status === "partial" && bill.duePaise > 0) {
+          dueCount += 1;
+        }
+      }
+
+      const key = bill.patientId;
+      let existing = byPatient.get(key);
+      if (!existing) {
+        let pt = patientCache.get(key);
+        if (pt === undefined) {
+          pt = await ctx.db.get("patients", bill.patientId);
+          patientCache.set(key, pt);
+        }
+        const firstItems = bill.items.slice(0, 2).map((i) => i.name);
+        const extra = bill.items.length > 2 ? ` +${bill.items.length - 2}` : "";
+        existing = {
+          patientId: bill.patientId,
+          uhid: pt?.uhid ?? bill.patientSnapshot.uhid,
+          fullName: pt
+            ? pt.title
+              ? `${pt.title} ${pt.fullName}`.trim()
+              : pt.fullName
+            : bill.patientSnapshot.fullName,
+          mobile: pt?.mobile ?? bill.patientSnapshot.mobile,
+          ageLabel: pt ? formatPatientAgeLabel(pt) : bill.patientSnapshot.ageLabel,
+          gender: pt?.gender ?? bill.patientSnapshot.gender,
+          lastActivityAt: bill.createdAt,
+          registeredThatDay: false,
+          billCount: 0,
+          totalBilledPaise: 0,
+          dayDuePaise: 0,
+          patientDuesPaise: pt?.duesPaise ?? 0,
+          latestBillNo: bill.billNo,
+          latestLabNo: bill.labNo,
+          itemsSummary: isCancelled
+            ? "Bill cancelled"
+            : `${firstItems.join(", ")}${extra}`,
+        };
+        byPatient.set(key, existing);
+      }
+
+      if (!isCancelled) {
+        existing.billCount += 1;
+        existing.totalBilledPaise += bill.netPaise;
+        if (bill.status === "partial" && bill.duePaise > 0) {
+          existing.dayDuePaise += bill.duePaise;
+        }
+        if (existing.itemsSummary === "Bill cancelled") {
+          const firstItems = bill.items.slice(0, 2).map((i) => i.name);
+          const extra = bill.items.length > 2 ? ` +${bill.items.length - 2}` : "";
+          existing.itemsSummary = `${firstItems.join(", ")}${extra}`;
+          existing.latestBillNo = bill.billNo;
+          existing.latestLabNo = bill.labNo;
+        }
+      }
+      if (bill.createdAt > existing.lastActivityAt) {
+        existing.lastActivityAt = bill.createdAt;
+      }
+    }
+
+    for (const pt of dayPatients) {
+      if (!pt.isActive) continue;
+      const existing = byPatient.get(pt._id);
+      if (existing) {
+        existing.registeredThatDay = true;
+        if (pt.createdAt > existing.lastActivityAt) {
+          existing.lastActivityAt = pt.createdAt;
+        }
+      } else {
+        byPatient.set(pt._id, {
+          patientId: pt._id,
+          uhid: pt.uhid,
+          fullName: pt.title ? `${pt.title} ${pt.fullName}`.trim() : pt.fullName,
+          mobile: pt.mobile,
+          ageLabel: formatPatientAgeLabel(pt),
+          gender: pt.gender,
+          lastActivityAt: pt.createdAt,
+          registeredThatDay: true,
+          billCount: 0,
+          totalBilledPaise: 0,
+          dayDuePaise: 0,
+          patientDuesPaise: pt.duesPaise,
+          itemsSummary: "Registered · No bill yet",
+        });
+      }
+    }
+
+    const visits = Array.from(byPatient.values()).sort(
+      (a, b) => b.lastActivityAt - a.lastActivityAt
+    );
+
+    return {
+      businessDate,
+      patientCount: visits.length,
+      billCount,
+      dueCount,
+      totalBilledPaise,
+      visits,
+      capped: dayBills.length === 150 || dayPatients.length === 150,
+    };
+  },
+});
+
+/**
+ * Deduplicated patient counts across up to 7 IST date chips (Today, Yesterday, etc.).
+ */
+export const getRecentDateCounts = query({
+  args: {
+    dates: v.array(v.string()),
+  },
+  handler: async (ctx, { dates }) => {
+    await requireRole(ctx, FRONT_DESK_ROLES);
+    const boundedDates = dates.filter((d) => IST_DATE_RE.test(d)).slice(0, 7);
+    const counts: Record<string, number> = {};
+
+    await Promise.all(
+      boundedDates.map(async (date) => {
+        const [dayBills, dayPatients] = await Promise.all([
+          ctx.db
+            .query("bills")
+            .withIndex("by_businessDate_createdAt", (q) =>
+              q.eq("businessDate", date)
+            )
+            .take(150),
+          ctx.db
+            .query("patients")
+            .withIndex("by_registeredDate", (q) =>
+              q.eq("registeredDate", date)
+            )
+            .take(150),
+        ]);
+        const ids = new Set<string>();
+        for (const b of dayBills) ids.add(b.patientId);
+        for (const p of dayPatients) {
+          if (p.isActive) ids.add(p._id);
+        }
+        counts[date] = ids.size;
+      })
+    );
+
+    return counts;
   },
 });
 
@@ -278,7 +493,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const actor = await requireRole(ctx, FRONT_DESK_ROLES);
     const existing = await ctx.db.get("patients", args.patientId);
-    if (existing === null) {
+    if (existing === null || !existing.isActive) {
       throw new ConvexError("PATIENT_NOT_FOUND");
     }
     if (existing.version !== args.expectedVersion) {
@@ -295,6 +510,7 @@ export const update = mutation({
       : undefined;
     validateAge(args.ageYears, args.ageMonths, args.ageDays);
 
+    const now = Date.now();
     const nextVersion = existing.version + 1;
     await ctx.db.patch("patients", args.patientId, {
       title: args.title?.trim() || undefined,
@@ -317,8 +533,36 @@ export const update = mutation({
       relation: args.relation?.trim() || undefined,
       searchText: buildSearchText(existing.uhid, fullName, mobile),
       version: nextVersion,
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
+
+    // Keep unsigned open orders in sync so edited gender/age/name drives accurate reports & H/L flags.
+    const nextAgeLabel = formatPatientAgeLabel({
+      ageYears: args.ageYears,
+      ageMonths: args.ageMonths,
+      ageDays: args.ageDays,
+    });
+    const nextReferredBy = args.referredBy?.trim() || existing.referredBy;
+    const openOrders = await ctx.db
+      .query("orders")
+      .withIndex("by_patient_createdAt", (q) => q.eq("patientId", args.patientId))
+      .order("desc")
+      .take(200);
+    for (const ord of openOrders) {
+      if (ord.status !== "signed_off" && ord.status !== "cancelled") {
+        await ctx.db.patch("orders", ord._id, {
+          patientSnapshot: {
+            uhid: existing.uhid,
+            fullName,
+            ageLabel: nextAgeLabel,
+            gender: args.gender,
+            mobile,
+            referredBy: nextReferredBy,
+          },
+          updatedAt: now,
+        });
+      }
+    }
 
     await recordAuditLog(ctx, {
       actorUserId: actor._id,

@@ -182,13 +182,13 @@ export function SimpleRichEditor({
             label="Heading"
             onClick={() => exec("formatBlock", "h3")}
           >
-            H3
+            Heading
           </ToolbarButton>
           <ToolbarButton
-            label="Paragraph"
+            label="Text"
             onClick={() => exec("formatBlock", "p")}
           >
-            P
+            Text
           </ToolbarButton>
           <ToolbarButton
             label="Bullet list"
@@ -206,6 +206,7 @@ export function SimpleRichEditor({
         ref={editorRef}
         contentEditable={!readOnly}
         suppressContentEditableWarning
+        spellCheck={false}
         aria-label={ariaLabel}
         role="textbox"
         aria-multiline="true"
@@ -241,7 +242,7 @@ function ToolbarButton({
       aria-label={label}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className="h-8 px-2 text-xs hover:bg-card"
+      className="px-2 text-xs hover:bg-card"
     >
       {children}
     </Button>

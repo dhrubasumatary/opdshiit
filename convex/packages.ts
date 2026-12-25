@@ -105,6 +105,9 @@ export const upsertPackage = mutation({
     if (serviceDocs.some((doc) => doc === null)) {
       throw new ConvexError("SERVICE_NOT_FOUND");
     }
+    if (serviceDocs.some((doc) => !doc!.isActive)) {
+      throw new ConvexError("Cannot include an inactive service in a package.");
+    }
 
     const byCode = await ctx.db
       .query("packages")
@@ -202,6 +205,18 @@ export const setPackageActive = mutation({
     }
     if (existing.isActive === isActive) {
       return { version: existing.version };
+    }
+
+    if (isActive) {
+      const included = await Promise.all(
+        existing.serviceIds.map((id) => ctx.db.get("services", id))
+      );
+      const inactiveService = included.find((s) => s === null || !s.isActive);
+      if (inactiveService !== undefined) {
+        throw new ConvexError(
+          "Cannot activate a package containing inactive services."
+        );
+      }
     }
 
     const nextVersion = existing.version + 1;

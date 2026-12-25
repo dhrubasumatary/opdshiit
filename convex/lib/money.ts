@@ -1,8 +1,20 @@
 import { ConvexError } from "convex/values";
 
 export function assertNonNegativePaise(value: number, fieldName: string): number {
-  if (!Number.isInteger(value) || value < 0) {
-    throw new ConvexError(`${fieldName} must be a non-negative integer (paise).`);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    const label =
+      fieldName === "billDiscountPaise"
+        ? "Discount"
+        : fieldName === "receivedPaise"
+          ? "Received amount"
+          : fieldName === "amountPaise"
+            ? "Amount"
+            : fieldName === "lineDiscountPaise"
+              ? "Line discount"
+              : fieldName === "unitPricePaise"
+                ? "Unit price"
+                : fieldName;
+    throw new ConvexError(`${label} must be a valid non-negative amount.`);
   }
   return value;
 }
@@ -28,6 +40,9 @@ export function computeLineAmounts(
   assertNonNegativePaise(lineDiscountPaise, "lineDiscountPaise");
 
   const lineGrossPaise = unitPricePaise * quantity;
+  if (!Number.isSafeInteger(lineGrossPaise)) {
+    throw new ConvexError("Line amount exceeds supported range.");
+  }
   if (lineDiscountPaise > lineGrossPaise) {
     throw new ConvexError("Line discount cannot exceed line amount.");
   }

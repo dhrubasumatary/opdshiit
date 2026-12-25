@@ -2,7 +2,10 @@ import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { env, internalMutation } from "./_generated/server";
 import { createStaffAccount } from "./lib/accounts";
-import { type AppRole } from "./lib/constants";
+import { stripRoleSuffix, type AppRole } from "./lib/constants";
+import { applyDailyCounterDelta } from "./lib/counters";
+import { compactDateKey, getIstYear, toIstBusinessDate } from "./lib/dates";
+import { formatBillNo, formatLabNo, formatUhid, nextSequence } from "./lib/sequences";
 import { DEFAULT_FACILITY_SETTINGS } from "./facility";
 import { type ServiceDepartment } from "./schema";
 
@@ -231,6 +234,142 @@ const SEED_TEMPLATES: ReadonlyArray<{
 <h3>Impression</h3>
 <p><strong>No significant radiographic abnormality detected.</strong></p>`,
   },
+  {
+    code: "TPL-ESR",
+    name: "Erythrocyte Sedimentation Rate (ESR)",
+    department: "hematology",
+    serviceCode: "ESR",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>ESR (1st Hour)</td><td></td><td>mm/hr</td><td>M: 0 – 15 | F: 0 – 20</td></tr>
+</tbody>
+</table>
+<p><em>Method: Westergren Method (EDTA Whole Blood)</em></p>`,
+  },
+  {
+    code: "TPL-BG-RH",
+    name: "Blood Grouping & Rh Typing",
+    department: "hematology",
+    serviceCode: "BG-RH",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Reference</th></tr></thead>
+<tbody>
+<tr><td>ABO Blood Group</td><td></td><td>—</td><td>A / B / AB / O</td></tr>
+<tr><td>Rh (D) Typing</td><td></td><td>—</td><td>Positive / Negative</td></tr>
+</tbody>
+</table>
+<p><em>Method: Forward &amp; Reverse Slide/Tube Agglutination</em></p>`,
+  },
+  {
+    code: "TPL-FBS",
+    name: "Fasting Blood Sugar (FBS)",
+    department: "biochemistry",
+    serviceCode: "FBS",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Glucose — Fasting</td><td></td><td>mg/dL</td><td>70 – 100</td></tr>
+</tbody>
+</table>
+<p><em>Method: GOD-POD (Fluoride Plasma)</em></p>`,
+  },
+  {
+    code: "TPL-PPBS",
+    name: "Post Prandial Blood Sugar (PPBS)",
+    department: "biochemistry",
+    serviceCode: "PPBS",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Glucose — Post Prandial (2 hr)</td><td></td><td>mg/dL</td><td>70 – 140</td></tr>
+</tbody>
+</table>
+<p><em>Method: GOD-POD (Fluoride Plasma)</em></p>`,
+  },
+  {
+    code: "TPL-RBS",
+    name: "Random Blood Sugar (RBS)",
+    department: "biochemistry",
+    serviceCode: "RBS",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Glucose — Random</td><td></td><td>mg/dL</td><td>70 – 140</td></tr>
+</tbody>
+</table>
+<p><em>Method: GOD-POD (Fluoride Plasma)</em></p>`,
+  },
+  {
+    code: "TPL-HBA1C",
+    name: "HbA1c (Glycated Hemoglobin)",
+    department: "biochemistry",
+    serviceCode: "HBA1C",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>HbA1c (NGSP)</td><td></td><td>%</td><td>4.0 – 5.6</td></tr>
+<tr><td>Estimated Average Glucose (eAG)</td><td></td><td>mg/dL</td><td>&lt; 117</td></tr>
+</tbody>
+</table>
+<p><em>Reference: Normal &lt; 5.7% · Prediabetes 5.7 – 6.4% · Diabetes ≥ 6.5% (Method: HPLC)</em></p>`,
+  },
+  {
+    code: "TPL-ELEC",
+    name: "Serum Electrolytes (Na, K, Cl)",
+    department: "biochemistry",
+    serviceCode: "ELEC",
+    contentHtml: `<table>
+<thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead>
+<tbody>
+<tr><td>Serum Sodium (Na⁺)</td><td></td><td>mmol/L</td><td>136 – 145</td></tr>
+<tr><td>Serum Potassium (K⁺)</td><td></td><td>mmol/L</td><td>3.5 – 5.1</td></tr>
+<tr><td>Serum Chloride (Cl⁻)</td><td></td><td>mmol/L</td><td>98 – 107</td></tr>
+</tbody>
+</table>
+<p><em>Method: Direct ISE (Serum)</em></p>`,
+  },
+  {
+    code: "TPL-WIDAL",
+    name: "Widal Test (Slide / Tube)",
+    department: "microbiology",
+    serviceCode: "WIDAL",
+    contentHtml: `<table>
+<thead><tr><th>Antigen</th><th>Titre Result</th><th>Unit</th><th>Reference</th></tr></thead>
+<tbody>
+<tr><td>Salmonella Typhi O</td><td></td><td>titre</td><td>&lt; 1:80</td></tr>
+<tr><td>Salmonella Typhi H</td><td></td><td>titre</td><td>&lt; 1:80</td></tr>
+<tr><td>Salmonella Paratyphi AH</td><td></td><td>titre</td><td>&lt; 1:80</td></tr>
+<tr><td>Salmonella Paratyphi BH</td><td></td><td>titre</td><td>&lt; 1:80</td></tr>
+</tbody>
+</table>
+<p><em>Significant titre: ≥ 1:160 for O/H antigens in endemic areas; correlate clinically.</em></p>`,
+  },
+  {
+    code: "TPL-USG-KUB",
+    name: "USG KUB",
+    department: "radiology",
+    serviceCode: "USG-KUB",
+    contentHtml: `<p><strong>Right Kidney:</strong> Normal in size, shape, and echotexture with preserved corticomedullary differentiation. No calculus or hydronephrosis.</p>
+<p><strong>Left Kidney:</strong> Normal in size, shape, and echotexture with preserved corticomedullary differentiation. No calculus or hydronephrosis.</p>
+<p><strong>Ureters:</strong> Not dilated bilaterally.</p>
+<p><strong>Urinary Bladder:</strong> Adequately distended with normal wall thickness. No intraluminal calculus or mass. Post-void residual urine within normal limits.</p>
+<h3>Impression</h3>
+<p><strong>Normal sonographic study of the KUB region.</strong></p>`,
+  },
+  {
+    code: "TPL-ECG",
+    name: "12-Lead ECG",
+    department: "procedure",
+    serviceCode: "ECG",
+    contentHtml: `<p><strong>Rhythm:</strong> Regular sinus rhythm</p>
+<p><strong>Heart Rate:</strong> ___ bpm</p>
+<p><strong>P Wave / PR Interval:</strong> Normal</p>
+<p><strong>QRS Complex / Axis:</strong> Normal duration and axis</p>
+<p><strong>ST Segment &amp; T Wave:</strong> No significant ST-T changes</p>
+<h3>Impression</h3>
+<p><strong>Normal 12-lead ECG. Correlate clinically.</strong></p>`,
+  },
 ];
 
 /**
@@ -268,15 +407,26 @@ export const seedInitialUsers = internalMutation({
         .unique();
 
       if (existing !== null) {
+        const cleanedName = stripRoleSuffix(existing.name);
+        const patch: {
+          name?: string;
+          qualification?: string;
+          registrationNo?: string;
+          updatedAt?: number;
+        } = {};
+        if (cleanedName !== existing.name) {
+          patch.name = cleanedName;
+        }
         if (
           user.role === "doctor" &&
           (!existing.qualification || !existing.registrationNo)
         ) {
-          await ctx.db.patch("users", existing._id, {
-            qualification: existing.qualification || "MD Pathology",
-            registrationNo: existing.registrationNo || "AMC-2019-04821",
-            updatedAt: Date.now(),
-          });
+          patch.qualification = existing.qualification || "MD Pathology";
+          patch.registrationNo = existing.registrationNo || "AMC-2019-04821";
+        }
+        if (Object.keys(patch).length > 0) {
+          patch.updatedAt = Date.now();
+          await ctx.db.patch("users", existing._id, patch);
         }
         results.push({
           username: user.username,
@@ -450,5 +600,483 @@ export const seedFacilitySettings = internalMutation({
       updatedAt: Date.now(),
     });
     return { status: "created" as const };
+  },
+});
+
+/**
+ * One-shot cleanup removing legacy " (Admin|Reception|Lab|Doctor)" suffixes from user rows.
+ */
+export const cleanupLegacyUserNames = internalMutation({
+  args: {},
+  returns: v.object({ updated: v.number() }),
+  handler: async (ctx) => {
+    const users = await ctx.db.query("users").take(200);
+    let updated = 0;
+    const now = Date.now();
+    for (const user of users) {
+      const cleaned = stripRoleSuffix(user.name);
+      if (cleaned !== user.name) {
+        await ctx.db.patch("users", user._id, { name: cleaned, updatedAt: now });
+        updated += 1;
+      }
+    }
+    return { updated };
+  },
+});
+
+/**
+ * CLI-only idempotent demo day seed (fake data only).
+ * Creates 4 fake patients (shared family mobile), 1 OPD-only bill, and 4 lab/rad cases
+ * spanning pending_sample, sample_collected, draft_entered, and signed_off + partial due.
+ */
+export const seedDemoDay = internalMutation({
+  args: {
+    businessDate: v.optional(v.string()),
+  },
+  returns: v.object({
+    businessDate: v.string(),
+    patientsCreated: v.number(),
+    billsCreated: v.number(),
+    ordersCreated: v.number(),
+    skipped: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const businessDate = args.businessDate ?? toIstBusinessDate();
+    const dateKey = compactDateKey(businessDate);
+    const year = Number(businessDate.slice(0, 4)) || getIstYear();
+    const markerKey = `demo-${businessDate}-b1`;
+
+    const existingMarker = await ctx.db
+      .query("bills")
+      .withIndex("by_idempotencyKey", (q) => q.eq("idempotencyKey", markerKey))
+      .unique();
+    if (existingMarker !== null) {
+      return {
+        businessDate,
+        patientsCreated: 0,
+        billsCreated: 0,
+        ordersCreated: 0,
+        skipped: true,
+      };
+    }
+
+    const receptionUser =
+      (await ctx.db
+        .query("users")
+        .withIndex("by_username", (q) => q.eq("username", "reception"))
+        .unique()) ??
+      (await ctx.db
+        .query("users")
+        .withIndex("by_role", (q) => q.eq("role", "admin"))
+        .first());
+    const labUser =
+      (await ctx.db
+        .query("users")
+        .withIndex("by_username", (q) => q.eq("username", "lab"))
+        .unique()) ?? receptionUser;
+    const doctorUser =
+      (await ctx.db
+        .query("users")
+        .withIndex("by_username", (q) => q.eq("username", "doctor"))
+        .unique()) ?? receptionUser;
+
+    if (!receptionUser || !labUser || !doctorUser) {
+      throw new ConvexError(
+        "Seed staff users first with npx convex run seed:seedInitialUsers."
+      );
+    }
+
+    const getSvc = async (code: string) => {
+      const svc = await ctx.db
+        .query("services")
+        .withIndex("by_code", (q) => q.eq("code", code))
+        .unique();
+      if (!svc) {
+        throw new ConvexError(
+          `Service ${code} missing. Run seed:seedCatalog first.`
+        );
+      }
+      return svc;
+    };
+
+    const [opdGen, cbc, rbs, usgAbd] = await Promise.all([
+      getSvc("OPD-GEN"),
+      getSvc("CBC"),
+      getSvc("RBS"),
+      getSvc("USG-ABD"),
+    ]);
+
+    const now = Date.now();
+    let patientsCreated = 0;
+
+    const ensurePatient = async (spec: {
+      key: string;
+      fullName: string;
+      mobile: string;
+      ageYears: number;
+      gender: "male" | "female" | "other";
+    }) => {
+      const existing = await ctx.db
+        .query("patients")
+        .withIndex("by_idempotencyKey", (q) => q.eq("idempotencyKey", spec.key))
+        .unique();
+      if (existing) return existing;
+
+      const seq = await nextSequence(ctx, `UHID:${year}`);
+      const uhid = formatUhid(year, seq);
+      const id = await ctx.db.insert("patients", {
+        uhid,
+        fullName: spec.fullName,
+        mobile: spec.mobile,
+        ageYears: spec.ageYears,
+        gender: spec.gender,
+        category: "GENERAL",
+        referredBy: "SELF",
+        state: "ASSAM",
+        duesPaise: 0,
+        searchText: `${uhid} ${spec.fullName} ${spec.mobile}`.toLowerCase(),
+        isActive: true,
+        registeredDate: businessDate,
+        version: 1,
+        idempotencyKey: spec.key,
+        createdBy: receptionUser._id,
+        createdAt: now,
+        updatedAt: now,
+      });
+      patientsCreated += 1;
+      return (await ctx.db.get("patients", id))!;
+    };
+
+    // Run sequentially so nextSequence allocates distinct UHIDs in order.
+    const p1 = await ensurePatient({
+      key: `demo-${businessDate}-p1`,
+      fullName: "Arun Sharma",
+      mobile: "9864099001",
+      ageYears: 45,
+      gender: "male",
+    });
+    const p2 = await ensurePatient({
+      key: `demo-${businessDate}-p2`,
+      fullName: "Meera Sharma",
+      mobile: "9864099001",
+      ageYears: 41,
+      gender: "female",
+    });
+    const p3 = await ensurePatient({
+      key: `demo-${businessDate}-p3`,
+      fullName: "Bikash Das",
+      mobile: "9864099002",
+      ageYears: 34,
+      gender: "male",
+    });
+    const p4 = await ensurePatient({
+      key: `demo-${businessDate}-p4`,
+      fullName: "Kavita Roy",
+      mobile: "9864099003",
+      ageYears: 52,
+      gender: "female",
+    });
+
+    const ageLabelOf = (p: { ageYears: number; gender: string }) =>
+      `${p.ageYears}Y`;
+
+    let billsCreated = 0;
+    let ordersCreated = 0;
+
+    const createBillWithOrders = async (spec: {
+      key: string;
+      patient: typeof p1;
+      services: Array<typeof cbc>;
+      paidPaise: number;
+      paymentMode: "cash" | "upi" | "card" | "bank";
+      orderStatus?:
+        | "pending_sample"
+        | "sample_collected"
+        | "draft_entered"
+        | "signed_off";
+      offsetMs: number;
+    }) => {
+      const billSeq = await nextSequence(ctx, `BILL:${dateKey}`);
+      const billNo = formatBillNo(dateKey, billSeq);
+      const reportable = spec.services.filter((s) => s.requiresReport);
+      const labNo =
+        reportable.length > 0
+          ? formatLabNo(dateKey, await nextSequence(ctx, `LAB:${dateKey}`))
+          : undefined;
+
+      const grossPaise = spec.services.reduce((s, svc) => s + svc.pricePaise, 0);
+      const duePaise = Math.max(0, grossPaise - spec.paidPaise);
+      const createdAt = now - spec.offsetMs;
+
+      const billId = await ctx.db.insert("bills", {
+        billNo,
+        labNo,
+        patientId: spec.patient._id,
+        patientSnapshot: {
+          uhid: spec.patient.uhid,
+          fullName: spec.patient.fullName,
+          mobile: spec.patient.mobile,
+          ageLabel: ageLabelOf(spec.patient),
+          gender: spec.patient.gender,
+        },
+        businessDate,
+        items: spec.services.map((svc) => ({
+          kind: "service" as const,
+          refId: svc._id,
+          code: svc.code,
+          name: svc.name,
+          department: svc.department,
+          quantity: 1,
+          unitPricePaise: svc.pricePaise,
+          lineGrossPaise: svc.pricePaise,
+          lineDiscountPaise: 0,
+          lineNetPaise: svc.pricePaise,
+          requiresReport: svc.requiresReport,
+        })),
+        grossPaise,
+        discountPaise: 0,
+        hasDiscount: false,
+        netPaise: grossPaise,
+        receivedPaise: spec.paidPaise,
+        duePaise,
+        paymentMode: spec.paymentMode,
+        hideDiscountOnPrint: false,
+        packagePrintMode: "summary",
+        status: duePaise > 0 ? "partial" : "paid",
+        version: 1,
+        idempotencyKey: spec.key,
+        createdBy: receptionUser._id,
+        createdByName: receptionUser.name,
+        createdAt,
+        updatedAt: createdAt,
+      });
+      billsCreated += 1;
+
+      if (duePaise > 0) {
+        const freshPatient = await ctx.db.get("patients", spec.patient._id);
+        await ctx.db.patch("patients", spec.patient._id, {
+          duesPaise: (freshPatient?.duesPaise ?? 0) + duePaise,
+          updatedAt: createdAt,
+        });
+      }
+
+      await applyDailyCounterDelta(ctx, {
+        businessDate,
+        billCountDelta: 1,
+        cancelledCountDelta: 0,
+        grossPaiseDelta: grossPaise,
+        discountPaiseDelta: 0,
+        netPaiseDelta: grossPaise,
+        collectedPaiseDelta: spec.paidPaise,
+        duePaiseDelta: duePaise,
+        cancelledPaiseDelta: 0,
+        paymentMode: spec.paymentMode,
+        paymentModePaiseDelta: spec.paidPaise,
+      });
+
+      const createdOrders: Array<{ _id: Id<"orders">; code: string }> = [];
+      if (labNo) {
+        for (const svc of reportable) {
+          const st = spec.orderStatus ?? "pending_sample";
+          const isCollected =
+            st === "sample_collected" ||
+            st === "draft_entered" ||
+            st === "signed_off";
+          const isSigned = st === "signed_off";
+          const ordId = await ctx.db.insert("orders", {
+            billId,
+            billNo,
+            labNo,
+            patientId: spec.patient._id,
+            patientSnapshot: {
+              uhid: spec.patient.uhid,
+              fullName: spec.patient.fullName,
+              ageLabel: ageLabelOf(spec.patient),
+              gender: spec.patient.gender,
+              mobile: spec.patient.mobile,
+              referredBy: "SELF",
+            },
+            serviceId: svc._id,
+            serviceCode: svc.code,
+            serviceName: svc.name,
+            department: svc.department,
+            sampleType: svc.sampleType,
+            businessDate,
+            status: st,
+            sampleCollectedAt: isCollected ? createdAt + 120_000 : undefined,
+            sampleCollectedBy: isCollected ? labUser._id : undefined,
+            sampleCollectedByName: isCollected ? labUser.name : undefined,
+            signedOffAt: isSigned ? createdAt + 600_000 : undefined,
+            signedOffBy: isSigned ? doctorUser._id : undefined,
+            signedOffByName: isSigned ? doctorUser.name : undefined,
+            version: 1,
+            createdAt,
+            updatedAt: createdAt,
+          });
+          ordersCreated += 1;
+          createdOrders.push({ _id: ordId, code: svc.code });
+        }
+      }
+
+      return createdOrders;
+    };
+
+    // 1. OPD-only completed visit
+    await createBillWithOrders({
+      key: markerKey,
+      patient: p1,
+      services: [opdGen],
+      paidPaise: opdGen.pricePaise,
+      paymentMode: "cash",
+      offsetMs: 3600_000 * 3,
+    });
+
+    // 2. Waiting for sample collection (CBC + RBS)
+    await createBillWithOrders({
+      key: `demo-${businessDate}-b2`,
+      patient: p2,
+      services: [cbc, rbs],
+      paidPaise: cbc.pricePaise + rbs.pricePaise,
+      paymentMode: "upi",
+      orderStatus: "pending_sample",
+      offsetMs: 3600_000 * 2,
+    });
+
+    // 3. Collected / ready to enter results (CBC + USG-ABD)
+    await createBillWithOrders({
+      key: `demo-${businessDate}-b3`,
+      patient: p3,
+      services: [cbc, usgAbd],
+      paidPaise: cbc.pricePaise + usgAbd.pricePaise,
+      paymentMode: "card",
+      orderStatus: "sample_collected",
+      offsetMs: 3600_000,
+    });
+
+    // 4. Draft entered — awaiting doctor sign-off (RBS)
+    const draftOrders = await createBillWithOrders({
+      key: `demo-${businessDate}-b4`,
+      patient: p4,
+      services: [rbs],
+      paidPaise: rbs.pricePaise,
+      paymentMode: "cash",
+      orderStatus: "draft_entered",
+      offsetMs: 1800_000,
+    });
+    if (draftOrders[0]) {
+      await ctx.db.insert("reportVersions", {
+        orderId: draftOrders[0]._id,
+        versionNumber: 1,
+        status: "draft",
+        isAmendment: false,
+        templateCode: "TPL-RBS",
+        contentHtml: `<table><thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead><tbody><tr><td>Glucose — Random</td><td>184</td><td>mg/dL</td><td>70 – 140</td></tr></tbody></table>`,
+        enteredBy: labUser._id,
+        enteredByName: labUser.name,
+        enteredAt: now - 1200_000,
+      });
+    }
+
+    // 5. Signed off + partial due ₹250 (CBC)
+    const signedOrders = await createBillWithOrders({
+      key: `demo-${businessDate}-b5`,
+      patient: p1,
+      services: [cbc],
+      paidPaise: Math.max(0, cbc.pricePaise - 25000),
+      paymentMode: "upi",
+      orderStatus: "signed_off",
+      offsetMs: 600_000,
+    });
+    if (signedOrders[0]) {
+      await ctx.db.insert("reportVersions", {
+        orderId: signedOrders[0]._id,
+        versionNumber: 1,
+        status: "signed_off",
+        isAmendment: false,
+        templateCode: "TPL-CBC",
+        contentHtml: `<table><thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Interval</th></tr></thead><tbody><tr><td>Hemoglobin (Hb)</td><td>13.8</td><td>g/dL</td><td>M: 13.0 – 17.0 | F: 12.0 – 15.0</td></tr><tr><td>Total Leukocyte Count (TLC / WBC)</td><td>7,400</td><td>/µL</td><td>4,000 – 11,000</td></tr><tr><td>Platelet Count</td><td>2,45,000</td><td>/µL</td><td>1,50,000 – 4,10,000</td></tr></tbody></table>`,
+        enteredBy: labUser._id,
+        enteredByName: labUser.name,
+        enteredAt: now - 480_000,
+        signedOffBy: doctorUser._id,
+        signedOffByName: doctorUser.name,
+        signedOffQualification: doctorUser.qualification ?? "MD Pathology",
+        signedOffRegistrationNo: doctorUser.registrationNo ?? "AMC-2019-04821",
+        signedOffAt: now - 300_000,
+      });
+    }
+
+    return {
+      businessDate,
+      patientsCreated,
+      billsCreated,
+      ordersCreated,
+      skipped: false,
+    };
+  },
+});
+
+/**
+ * CLI-only repair utility for local dev databases seeded before the sequential
+ * `ensurePatient` fix: assigns unique UHIDs to any duplicate patient rows and
+ * refreshes their `searchText` plus `patientSnapshot.uhid` on linked bills/orders.
+ */
+export const repairDemoDuplicateUhids = internalMutation({
+  args: {},
+  returns: v.object({
+    patientsUpdated: v.number(),
+    billsUpdated: v.number(),
+    ordersUpdated: v.number(),
+  }),
+  handler: async (ctx) => {
+    const patients = await ctx.db.query("patients").order("asc").take(200);
+    const seen = new Set<string>();
+    let patientsUpdated = 0;
+    let billsUpdated = 0;
+    let ordersUpdated = 0;
+
+    for (const p of patients) {
+      if (!seen.has(p.uhid)) {
+        seen.add(p.uhid);
+        continue;
+      }
+      const year = Number(p.registeredDate.slice(0, 4)) || getIstYear();
+      let newUhid = formatUhid(year, await nextSequence(ctx, `UHID:${year}`));
+      while (seen.has(newUhid)) {
+        newUhid = formatUhid(year, await nextSequence(ctx, `UHID:${year}`));
+      }
+      seen.add(newUhid);
+
+      await ctx.db.patch("patients", p._id, {
+        uhid: newUhid,
+        searchText: `${newUhid} ${p.fullName} ${p.mobile}`.toLowerCase(),
+        updatedAt: Date.now(),
+      });
+      patientsUpdated += 1;
+
+      const pBills = await ctx.db
+        .query("bills")
+        .withIndex("by_patient_createdAt", (q) => q.eq("patientId", p._id))
+        .take(50);
+      for (const b of pBills) {
+        await ctx.db.patch("bills", b._id, {
+          patientSnapshot: { ...b.patientSnapshot, uhid: newUhid },
+        });
+        billsUpdated += 1;
+      }
+
+      const pOrders = await ctx.db
+        .query("orders")
+        .withIndex("by_patient_createdAt", (q) => q.eq("patientId", p._id))
+        .take(100);
+      for (const o of pOrders) {
+        await ctx.db.patch("orders", o._id, {
+          patientSnapshot: { ...o.patientSnapshot, uhid: newUhid },
+        });
+        ordersUpdated += 1;
+      }
+    }
+
+    return { patientsUpdated, billsUpdated, ordersUpdated };
   },
 });
